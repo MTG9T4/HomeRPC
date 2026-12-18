@@ -1,4 +1,6 @@
 // One JSON-RPC front door: Helius-only methods are rebuilt from standard calls, everything else goes to the pool.
+import { DenseHistory } from './dense.mjs';
+import { Accounts, accountGroup } from './accounts.mjs';
 import { Holders } from './holders.mjs';
 import { BusyError } from './pool.mjs';
 
@@ -36,10 +38,21 @@ function requestKey(method, params) {
 }
 
 export class Gateway {
-  constructor({ pool, cache, holderOptions = {}, settleMs = 10_000, now = Date.now }) {
+  constructor({ pool, cache, routes, denseHistory, combineAccounts = false, holderOptions = {}, settleMs = 10_000, now = Date.now }) {
     this.pool = pool;
+    this.routes = routes;
+    if (combineAccounts) this.accounts = new Accounts(pool);
     this.cache = cache;
     this.holders = new Holders({ pool, ...holderOptions });
+    if (denseHistory) {
+      this.dense = new DenseHistory(this.holders);
+      for (const u of pool.upstreams ?? []) {
+        if (u.windowSecs === 10) {
+          u.blockCeiling = 6;
+          u.bucket('getBlock').max = Math.min(u.blockCeiling, u.bucket('getBlock').max);
+        }
+      }
+    }
     this.settler = setInterval(() => this.settleYoung(), settleMs);
     this.settler.unref?.();
     this.inflight = new Map();
@@ -61,7 +74,7 @@ export class Gateway {
     if (method === 'getTokenLargestAccounts') return this.holders.largest(params);
     if (method === 'getTokenAccounts' && mintOf(params)) return this.holders.tokenAccounts(params);
     if (NOT_HERE[method]) return { error: { code: -32601, message: `homerpc: ${method} ${NOT_HERE[method]}` }, handBack: 'notHere' };
-    if (method === 'getTransactionsForAddress') return this.transactionsForAddress(params);
+    if (method === 'getTransactionsForAddress') return this.transactionsForAddress(params, wait);
     if (method === 'getPriorityFeeEstimate') return this.priorityFee(params, wait);
     if (method === 'getTransaction') return this.transaction(params, wait);
     if (method === 'getSignaturesForAddress') return this.signaturesUntil(params, wait);
@@ -75,7 +88,10 @@ export class Gateway {
   // busy tries again with its own wait. One that joins a longer wait simply shares it: a tunnel call can wait as long
   // as the local call it joined.
   shared(method, params, opts = {}) {
-    const key = requestKey(method, params), now = Date.now(), held = this.ttl.get(key);
+    const group = this.accounts?.compatible && method === 'getAccountInfo' && !opts.bypassCombine && accountGroup(params, opts);
+    if (group) this.accounts.stats.eligible++;
+    const key = group ? 'account:' + group + params[0] : (opts.personal ? 'local/' : '') + requestKey(method, params);
+    const now = Date.now(), held = this.ttl.get(key);
     if (held && held.until > now) return Promise.resolve(held.value);
     const wait = opts.maxWaitMs ?? this.pool.maxWaitMs, going = this.inflight.get(key);
     if (going) {
@@ -89,7 +105,8 @@ export class Gateway {
       return going.p.catch(e => { if (e instanceof BusyError) return this.shared(method, params, opts); throw e; });
     }
     const options = { ...opts };
-    const read = method === 'getTransaction' ? this.readTransaction(params, options) : this.pool.call(method, params, options);
+    const read = group ? this.accounts.add(group, params, options)
+      : method === 'getTransaction' ? this.readTransaction(params, options) : this.read(method, params, options);
     const p = read.then(value => {
       if (TTL[method] && value.result !== undefined) {
         if (this.ttl.size > 5000) this.ttl.clear();
@@ -101,6 +118,14 @@ export class Gateway {
     return p;
   }
 
+  async read(method, params, opts) {
+    if (opts.personal && this.routes && !this.pool.room(method)) {
+      const routed = await this.routes.tryRead(method, params);
+      if (routed) return routed;
+    }
+    return this.pool.call(method, params, opts);
+  }
+
   transaction(params, opts) { return this.shared('getTransaction', params, opts); }
 
   // Share the SQLite probes, decompression and write too, even for a burst served entirely from disk.
@@ -108,7 +133,7 @@ export class Gateway {
     const [sig, cfg] = params;
     const hit = this.cache.lookup(sig, cfg);
     if (hit) return { result: hit };
-    const res = await this.pool.call('getTransaction', params, opts);
+    const res = await this.read('getTransaction', params, opts);
     if (res.result) this.cache.store(sig, cfg, res.result);
     return res;
   }
@@ -200,7 +225,7 @@ export class Gateway {
   }
 
   // Helius getTransactionsForAddress from getSignaturesForAddress + getTransaction. Only tokenAccounts 'none' is possible.
-  async transactionsForAddress([address, o = {}]) {
+  async transactionsForAddress([address, o = {}], wait = {}) {
     const full = (o.transactionDetails || 'signatures') === 'full';
     const limit = Math.min(o.limit || (full ? 100 : 1000), full ? 100 : 1000);
     const f = o.filters || {}, status = f.status || 'any', asc = o.sortOrder === 'asc';
@@ -239,10 +264,12 @@ export class Gateway {
     const cfg = { encoding: o.encoding || 'json', maxSupportedTransactionVersion: o.maxSupportedTransactionVersion ?? 0, commitment: o.commitment === 'finalized' ? 'finalized' : 'confirmed' };
     // A failed page still leaves its rows in the cache, so the caller's retry only pays for what's missing.
     const data = new Array(rows.length).fill(null);
+    if (this.dense && !wait.remote) await this.dense.fill(rows, cfg, this.cache, data);
     let at = 0, failure = null;
     const worker = async () => {
       while (at < rows.length && !failure) {
         const i = at++;
+        if (data[i]) continue;
         try {
           const res = await this.transaction([rows[i].signature, cfg], BULK);
           if (res.error) failure = res.error;
@@ -270,5 +297,5 @@ export class Gateway {
     return { result: { priorityFeeEstimate: levels[pick] } };
   }
 
-  status() { return { calls: this.counts, sharing: this.sharing, cache: this.cache.status(), pool: { waiting: this.pool.waiting, busy: this.pool.busy }, upstreams: this.pool.status(), holders: this.holders.status() }; }
+  status() { return { denseHistory: this.dense?.stats ?? null, readRoutes: this.routes?.status() ?? [], accounts: this.accounts?.stats ?? null, calls: this.counts, sharing: this.sharing, cache: this.cache.status(), pool: { waiting: this.pool.waiting, busy: this.pool.busy }, upstreams: this.pool.status(), holders: this.holders.status() }; }
 }

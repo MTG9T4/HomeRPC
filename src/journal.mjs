@@ -30,11 +30,12 @@ export class TradeJournal {
     }
   }
 
-  track(mint, slot = null) {
+  track(mint, slot = null, trades = false) {
+    if (trades && this.active.has(mint)) this.active.get(mint).trades = true;
     if (!this.store || this.active.has(mint)) return;
     this.safe(() => {
       this.store.begin(mint, slotOK(slot) ? Math.max(0, slot - OVERLAP) : null, this.active);
-      this.active.set(mint, { mint, next: 0, since: this.store.coin(mint).touched });
+      this.active.set(mint, { mint, trades, next: 0, since: this.store.coin(mint).touched });
     });
   }
 
@@ -164,7 +165,7 @@ export class TradeJournal {
   async verify(t, r) {
     const { mint } = t, s = this.store, c = s.coin(mint);
     if (c.through == null || r.slot > c.through) return;
-    const rows = s.q("SELECT sig FROM evidence WHERE mint=? AND hole='verify' AND slot<=? LIMIT 256").all(mint, c.through);
+    const rows = s.q("SELECT sig FROM evidence WHERE mint=? AND hole='verify' AND slot<=? ORDER BY slot,received,sig LIMIT 256").all(mint, c.through);
     const result = await this.read(t, 'getSignatureStatuses', [rows.map(x => x.sig), { searchTransactionHistory: true }]);
     check(result.context?.slot >= c.through && Array.isArray(result.value) && result.value.length === rows.length, 'incomplete statuses');
     s.write(mint, () => rows.forEach(({ sig }, i) => {
@@ -176,9 +177,21 @@ export class TradeJournal {
     }));
   }
 
-  async fill(t) {
+  oldestTradeRepair() {
+    let first;
+    for (const t of this.active.values()) {
+      if (!t.trades) continue;
+      const r = this.store.oldest(t.mint, Date.now());
+      if (r && (!first || r.slot < first.r.slot || (r.slot === first.r.slot && r.received < first.r.received))) first = { t, r };
+    }
+    return first;
+  }
+
+  hasTradeRepair() { return this.safe(() => !!this.oldestTradeRepair()); }
+
+  async fill(t, oldest) {
     const { mint } = t, s = this.store;
-    const r = s.due(mint, Date.now());
+    const r = oldest ?? s.due(mint, Date.now());
     if (!r) return;
     const defer = ms => s.q('UPDATE evidence SET retry=? WHERE mint=? AND sig=?').run(Date.now() + ms, mint, r.sig);
     defer(5000);
@@ -208,7 +221,7 @@ export class TradeJournal {
     let body = this.gateway.cache.peek(r.sig, TRACK_CFG);
     if (!r.needed) s.write(mint, () => s.put({ ...r, needed: 1, retry: Date.now() + 5000 }));
     if (!matches(body)) {
-      if (!this.gateway.pool.room('getTransaction', 'background')) return;
+      if (!this.gateway.pool.room('getTransaction', 'background')) { if (t.trades) defer(0); return; }
       s.q('UPDATE coins SET requests=requests+1 WHERE mint=?').run(mint);
       // The transaction cache is keyed by signature and encoding, not slot. Do not
       // ask the same stale cache entry to resolve a signature that changed forks.
@@ -245,8 +258,24 @@ export class TradeJournal {
         }
       }
       if (this.active.get(t.mint) !== t) return;
-      await this.fill(t);
-      t.fillError = null;
+      // Drain cached repairs together. Spend at most one network turn per tick.
+      for (let i = 0; i < 16; i++) {
+        const job = this.oldestTradeRepair();
+        if (!job) {
+          if (!i && !t.trades) { await this.fill(t); t.fillError = null; }
+          break;
+        }
+        const { r, t: target } = job;
+        const cached = r.phase === 'finalized' && !['pool', 'verify'].includes(r.hole) && this.gateway.cache.peek(r.sig, TRACK_CFG);
+        try {
+          await this.fill(target, r);
+          target.fillError = null;
+        } catch (e) {
+          target.fillError = e.message;
+          break;
+        }
+        if (!this.store || !cached || cached.slot !== r.slot || cached.transaction?.signatures?.[0] !== r.sig || cached.meta?.err !== null) break;
+      }
     } catch (e) { t.fillError = e.message; }
     finally { this.busy = false; }
   }
@@ -256,9 +285,17 @@ export class TradeJournal {
     return this.store.page(mint, options);
   }
 
+  follow(mint, options) {
+    const page = this.page(mint, options);
+    const { start, intervals } = page.coverage;
+    // Never advance settlement past a hole or ahead of an unread tombstone.
+    const finalizedThrough = !page.hasMore && start != null && intervals[0]?.[0] === start ? intervals[0][1] : null;
+    return { ...page, finalizedThrough, tracking: this.active.has(mint) };
+  }
+
   status() {
     const tracked = this.safe(() => [...this.active.values()].map(t => ({ ...this.store.stats(t.mint),
-      scanning: !!t.scan, lastError: t.scanError || t.fillError || null })));
+      tradesOnly: !!t.trades, scanning: !!t.scan, lastError: t.scanError || t.fillError || null })));
     return { mode: 'shadow', error: this.error ?? null, tracked: tracked ?? [] };
   }
 

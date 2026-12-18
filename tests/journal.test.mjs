@@ -246,3 +246,77 @@ test('local journal sees shared live and repaired frames, tracker still fetches,
   assert.equal(s.journal.active.size, 0);
   assert.equal((await post([mint])).result.trades.length, 2);
 });
+
+test('trades-only survives restart, avoids eager reads, preserves normal on-demand reads and shared sweeps', async t => {
+  const dir = tmp(), c = await fakeChain({ autoSlot: false });
+  const boot = () => start({ port: 0, dataDir: dir, upstreams: [up('fake', c.rpc.url)], wsUrl: c.url,
+    journalOptions: { tickMs: 0 }, hubOptions: { tickMs: 60_000 } });
+  let s = await boot();
+  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20 }); });
+  const call = (method, params) => fetch('http://127.0.0.1:' + s.port, {
+    method: 'POST', body: JSON.stringify({ id: 3, method, params }),
+  }).then(r => r.json());
+  assert.equal((await call('homerpcTrack', [mint, { trades: true }])).result.trades, true);
+  const state = s.tracker.list.get(mint);
+  for (let i = 0; i < 30; i++) state.client.send({ params: { result: { ...frame, value: { ...frame.value, signature: 'sig' + i } } } });
+  assert.equal(state.workers, 0);
+  assert.equal(s.hub.status().unbaselined, 0);
+  const first = (await call('homerpcTrades', [mint])).result;
+  assert.equal(first.trades.length, 60);
+  assert.equal(first.finalizedThrough, null);
+  assert.equal(c.rpc.calls.length, 0);
+  await s.stop();
+  s = await boot();
+  assert.ok(await until(() => s.tracker.status()[0]?.subscribed));
+  assert.equal(s.tracker.status()[0].trades, true);
+  assert.equal((await call('homerpcTrades', [mint, { after: first.nextCursor }])).result.trades.length, 0);
+  assert.equal(c.rpc.calls.length, 0);
+  assert.equal((await call('getTransaction', ['unknown'])).result, null);
+  assert.deepEqual(c.rpc.calls, ['getTransaction']);
+  await s.hub.subscribe({ send() {} }, 'logsSubscribe', [{ mentions: [mint] }, { commitment: 'confirmed' }]);
+  assert.equal(s.hub.status().unbaselined, 1);
+  await assert.rejects(s.tracker.track(mint), { code: -32602 });
+  s.tracker.untrack(mint);
+  await s.tracker.track(mint);
+  const plain = s.tracker.list.get(mint);
+  for (let i = 0; i < 30; i++) c.add('plain' + i);
+  assert.ok(await until(() => plain.stats.stored === 30, 8000));
+  assert.equal(c.rpc.calls.filter(m => m === 'getTransaction').length, 31);
+});
+
+test('follow watermark moves without new events and waits for removals and unread pages', async t => {
+  const f = setup(t), j = f.j;
+  j.track(mint, slot, true);
+  j.observe(mint, frame);
+  const after = j.follow(mint).nextCursor;
+  await j.tick();
+  const p = j.follow(mint, { after });
+  assert.deepEqual(p.trades, []);
+  assert.equal(p.finalizedThrough, f.tip - 4);
+  assert.equal(j.follow(mint, { limit: 1 }).finalizedThrough, null);
+  j.observe(mint, { ...frame, context: { slot: f.tip }, value: { ...frame.value, signature: 'fork' } });
+  const cursor = j.follow(mint).nextCursor;
+  f.tip += 10;
+  await j.tick();
+  assert.deepEqual(j.follow(mint, { after: cursor }).trades.map(r => r.op), ['remove', 'remove']);
+  assert.throws(() => j.follow(mint, { after: 'expired' }), { code: -32602 });
+});
+
+test('trades-only takes oldest due slot first even after a busy pass, then drains cached bodies', async t => {
+  const f = setup(t), j = f.j;
+  j.track(mint, slot, true);
+  f.rows = [2,1,0].map(i => ({ ...row, slot: slot + i, signature: 'sig' + i }));
+  await j.scan(j.active.get(mint));
+  f.room = false;
+  await j.tick();
+  assert.equal(j.oldestTradeRepair().r.sig, 'sig0');
+  f.room = true;
+  f.result = null;
+  await j.tick();
+  assert.equal(f.calls.find(c => c.method === 'getTransaction').params[0], 'sig0');
+  for (const r of f.rows) f.cache.set(r.signature, { ...body, slot: r.slot, transaction: { ...body.transaction, signatures: [r.signature] } });
+  j.store.q('UPDATE evidence SET retry=0').run();
+  await j.tick();
+  assert.equal(j.status().tracked[0].holesOpen, 0);
+  assert.equal(f.calls.filter(c => c.method === 'getTransaction').length, 1);
+});

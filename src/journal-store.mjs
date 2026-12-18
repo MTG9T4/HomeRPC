@@ -67,6 +67,12 @@ export class JournalStore {
     return this.q('SELECT * FROM evidence WHERE mint=? AND hole IS NOT NULL AND retry<=? ORDER BY retry,slot LIMIT 1').get(mint, now);
   }
 
+  oldest(mint, now) {
+    return this.q(`SELECT * FROM evidence WHERE mint=? AND hole IS NOT NULL AND retry<=?
+      AND (phase='finalized' OR hole='pool' OR (hole='verify' AND slot<=(SELECT through FROM coins WHERE mint=?)))
+      ORDER BY slot,received,sig LIMIT 1`).get(mint, now, mint);
+  }
+
   // Always inside write(). Commit raw evidence, all changes, and the scan boundary together.
   put(r, trades) {
     const { mint, sig, slot, phase, source, received, logs, err, blockTime, position, hole, pools, tracked, needed, retry } = r;
@@ -144,14 +150,14 @@ export class JournalStore {
 
   stats(mint) {
     const { start, through, trimmed, filled, needed, requests } = this.coin(mint);
-    const counts = this.q(`SELECT count(*) FILTER(WHERE hole IS NOT NULL) AS holesOpen,
+    const counts = this.q(`SELECT min(received) FILTER(WHERE hole IS NOT NULL) AS oldestHoleAt, count(*) FILTER(WHERE hole IS NOT NULL) AS holesOpen,
       count(*) FILTER(WHERE phase='removed') AS removed,
       count(*) FILTER(WHERE tracked=1 AND (hole IS NOT NULL OR phase='removed' OR err IS NOT NULL)) AS trackerOnly,
       count(*) FILTER(WHERE tracked=0 AND hole IS NULL AND phase!='removed' AND err IS NULL) AS journalOnly,
       count(*) FILTER(WHERE tracked=1 AND hole IS NULL AND phase!='removed' AND err IS NULL) AS both
       FROM evidence WHERE mint=?`).get(mint);
     const trades = this.q('SELECT count(*) AS n FROM events WHERE mint=? AND payload IS NOT NULL').get(mint).n;
-    return { mint, start, checkedThrough: through, trimmed, trades, ...counts, holesFilled: filled, bodiesNeeded: needed, bodyRequests: requests };
+    return { mint, start, checkedThrough: through, trimmed, trades, ...counts, oldestHoleAgeMs: counts.oldestHoleAt == null ? null : Math.max(0, Date.now() - counts.oldestHoleAt), holesFilled: filled, bodiesNeeded: needed, bodyRequests: requests };
   }
 
   close() { this.db.close(); }

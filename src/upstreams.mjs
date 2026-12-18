@@ -1,5 +1,6 @@
 // Optional data/upstreams.json adds upstreams without editing code. It can hold keys in URLs, so nothing here ever
 // echoes a URL: errors name the field, status names the upstream.
+import { readRoutes } from './read-routes.mjs';
 import { presets } from './overflow.mjs';
 import { validateFallback } from './fallback.mjs';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ export const DEFAULT_WS = ['wss://api.mainnet-beta.solana.com'];
 // 2026-11-10; one that fails inside homerpc is handed back with a 503 by itself.
 export const DEFAULT_TUNNEL_DECLINE = ['getTransactionsForAddress', 'getAsset', 'getAssetBatch', 'getAssetsByOwner', 'searchAssets', 'getPriorityFeeEstimate'];
 const HTTP_FIELDS = new Set(['name', 'url', 'rps', 'methodRps', 'burst', 'history', 'only', 'except', 'dailyCap', 'relay', 'windowSecs', 'methodMax', 'totalMax', 'maxInflight']);
-const TOP_FIELDS = new Set(['replaceDefaults', 'http', 'ws', 'tunnelDecline', 'jito', 'tunnelWaitMs', '_comments', 'bind', 'token', 'fallback', 'overflow']);
+const TOP_FIELDS = new Set(['denseHistory', 'readRoutes', 'combineAccounts', 'replaceDefaults', 'http', 'ws', 'tunnelDecline', 'jito', 'tunnelWaitMs', '_comments', 'bind', 'token', 'fallback', 'overflow']);
 const DEFAULT_RELAY_NAMES = new Set(DEFAULT_RELAYS.map(u => u.name));
 
 const fail = msg => { throw new Error(`upstreams.json: ${msg}`); };
@@ -30,7 +31,10 @@ export function validateConfig(cfg) {
   if (cfg.bind === '0.0.0.0' && (typeof cfg.token !== 'string' || !/^[a-zA-Z0-9_-]{32,256}$/.test(cfg.token)))
     fail('a non-loopback bind needs a random token (32 to 256 URL-safe characters)');
   if (cfg.fallback != null) validateFallback(cfg.fallback);
+  if (cfg.denseHistory !== undefined && typeof cfg.denseHistory !== 'boolean') fail('denseHistory must be true or false');
+  if (cfg.combineAccounts !== undefined && typeof cfg.combineAccounts !== 'boolean') fail('combineAccounts must be true or false');
   presets(cfg.overflow);
+  if (cfg.readRoutes !== undefined) readRoutes(cfg);
   const http = cfg.http ?? [], ws = cfg.ws ?? [];
   if (!Array.isArray(http)) fail('http must be a list');
   if (!Array.isArray(ws)) fail('ws must be a list');
@@ -65,7 +69,7 @@ export function validateConfig(cfg) {
 // The upstream list to run with: the defaults (or the caller's), plus or replaced by the file's.
 export function loadUpstreams(dataDir, { http = DEFAULT_UPSTREAMS, ws = DEFAULT_WS } = {}) {
   const file = join(dataDir, 'upstreams.json');
-  if (!existsSync(file)) return { http, ws, tunnelDecline: DEFAULT_TUNNEL_DECLINE };
+  if (!existsSync(file)) return { combineAccounts: true, http, ws, tunnelDecline: DEFAULT_TUNNEL_DECLINE };
   let cfg;
   // JSON.parse quotes the text around a mistake, which could be a key.
   try { cfg = JSON.parse(readFileSync(file, 'utf8')); } catch { fail('is not valid JSON'); }
@@ -78,7 +82,16 @@ export function loadUpstreams(dataDir, { http = DEFAULT_UPSTREAMS, ws = DEFAULT_
   const names = new Set();
   for (const u of outHttp) { if (names.has(u.name)) fail(`two upstreams are named "${u.name}"`); names.add(u.name); }
   const outWs = cfg.ws?.length ? (cfg.replaceDefaults ? cfg.ws : [...ws, ...cfg.ws]) : ws;
-  return { http: outHttp, ws: outWs, ...(cfg.overflow?.length ? { overflow: cfg.overflow } : {}), ...(cfg.fallback ? { fallback: cfg.fallback } : {}), ...(cfg.bind ? { bind: cfg.bind, token: cfg.token } : {}), tunnelDecline: cfg.tunnelDecline ?? DEFAULT_TUNNEL_DECLINE, ...(cfg.tunnelWaitMs !== undefined ? { tunnelWaitMs: cfg.tunnelWaitMs } : {}) };
+  return {
+    http: outHttp, ws: outWs, tunnelDecline: cfg.tunnelDecline ?? DEFAULT_TUNNEL_DECLINE,
+    ...(cfg.denseHistory ? { denseHistory: true } : {}),
+    ...(cfg.readRoutes?.length ? { readRoutes: readRoutes({ ...cfg, http: outHttp, ws: outWs }) } : {}),
+    combineAccounts: cfg.combineAccounts ?? true,
+    ...(cfg.overflow?.length ? { overflow: cfg.overflow } : {}),
+    ...(cfg.fallback ? { fallback: cfg.fallback } : {}),
+    ...(cfg.bind ? { bind: cfg.bind, token: cfg.token } : {}),
+    ...(cfg.tunnelWaitMs !== undefined ? { tunnelWaitMs: cfg.tunnelWaitMs } : {}),
+  };
 }
 
 export const hostOf = url => { try { return new URL(url).host; } catch { return 'invalid'; } };

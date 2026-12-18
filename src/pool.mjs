@@ -22,7 +22,6 @@ export const DEFAULT_UPSTREAMS = [
   // totalMax: every method together. 45 getBalance one after another, on one connection or on a new one each, got
   // 40 answers and then "Connection rate limits exceeded" (2026-11-10), while getBalance alone states 150.
   { name: 'solana', url: 'https://api.mainnet-beta.solana.com', rps: 40, burst: 40, windowSecs: 10, methodMax: 10, totalMax: 40, maxInflight: 8, history: true },
-  { name: 'publicnode', url: 'https://solana-rpc.publicnode.com', rps: 6, methodRps: 6, burst: 6, history: false },
   ...DEFAULT_RELAYS,
 ];
 
@@ -133,6 +132,7 @@ class Upstream {
     this.blocked = new Map();       // method -> time this upstream refuses it
     this.stats = { ok: 0, limited: 0, failed: 0 };
     if (this.relay) Object.assign(this.stats, { relayed: 0, lastResort: 0 });
+    this.waiters = new Set();
     this.lastUsed = 0;
     this.inflight = 0;   // requests sent and not yet answered; maxInflight caps them
     this.netFails = 0;   // network failures in a row
@@ -158,7 +158,7 @@ class Upstream {
     const w = this.bucket(m);
     const limit = headers.get('x-ratelimit-method-limit'), left = headers.get('x-ratelimit-method-remaining');
     if (limit !== null && limit !== '' && Number.isInteger(Number(limit)) && Number(limit) >= 0) {
-      w.max = Number(limit);
+      w.max = m === 'getBlock' && this.blockCeiling ? Math.min(this.blockCeiling, Number(limit)) : Number(limit);
       if (w.max === 0) this.blocked.set(m, this.now() + 3_600_000);
     }
     if (left !== null && left !== '' && Number.isFinite(Number(left))) {
@@ -187,11 +187,36 @@ class Upstream {
     return this.all.ready(keep) && (!this.total || this.total.ready(keep)) && this.bucket(m).ready(keep);
   }
   spend(m) { this.all.spend(); this.total?.spend(); this.bucket(m).spend(); this.lastUsed = this.now(); this.inflight++; }
+  // A completion frees one in-flight slot. Wake one waiter, preferring foreground
+  // work. The normal quota and cooldown checks still run before dispatch.
+  waitForSlot(options, ms) {
+    return new Promise(resolve => {
+      const entry = { options, wake: () => {
+        clearTimeout(timer);
+        this.waiters.delete(entry);
+        resolve();
+      } };
+      const timer = setTimeout(entry.wake, ms);
+      this.waiters.add(entry);
+    });
+  }
+  wakeSlot() {
+    let first;
+    for (const w of this.waiters) {
+      if (w.options.priority !== 'background') return w.wake();
+      first ??= w;
+    }
+    first?.wake();
+  }
+
   // maxBytes: the body is counted while it arrives and dropped past the limit, before anything is parsed.
   async post(method, params, opts = {}) {
-    try { return await this.send(method, params, opts); } finally { this.inflight = Math.max(0, this.inflight - 1); }
+    try { return await this.send(method, params, opts); } finally {
+      this.inflight = Math.max(0, this.inflight - 1);
+      if (this.waiters.size) setImmediate(() => this.wakeSlot());
+    }
   }
-  async send(method, params, { maxBytes = 0 } = {}) {
+  async send(method, params, { maxBytes = 0, exact = false } = {}) {
     const r = await fetch(this.url, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -216,7 +241,11 @@ class Upstream {
       bytes = text.length;
     }
     let body = null;
-    try { body = JSON.parse(text); } catch { /* an HTML error page, handled by status */ }
+    try {
+      body = exact ? JSON.parse(text, (_key, value, ctx) =>
+        typeof value === 'number' && !Number.isSafeInteger(value) && /^-?\d+$/.test(ctx.source)
+          ? JSON.rawJSON(ctx.source) : value) : JSON.parse(text);
+    } catch { /* an HTML error page, handled by status */ }
     return { status: r.status, retryAfter: Number(r.headers.get('retry-after')) || 0, body, bytes, text: body ? '' : text.slice(0, 300) };
   }
 }
@@ -304,8 +333,9 @@ export class Pool {
     const deadline = Date.now() + maxWaitMs, tried = new Set(), resets = new Map();
     let fallback = null, lastError = null;
     for (;;) {
+      if (options.singleAttempt && tried.size) return noAnswer(lastError ?? { code: -32000, message: 'homerpc: scan unavailable' });
       // A short-history fallback cannot establish the journal's finalized coverage.
-      const list = this.candidates(method, tried).filter(u => !options.historyOnly || u.history);
+      const list = this.candidates(method, tried).filter(u => (!options.historyOnly || u.history) && (!options.combined || u.serves('getAccountInfo')));
       if (!list.length) {
         if (fallback) return fallback;
         if (lastError) return noAnswer(lastError);
@@ -316,14 +346,17 @@ export class Pool {
       if (!u) {
         if (Date.now() >= deadline) { this.busy++; throw new BusyError(method); }
         queue(true);
-        await sleep(20 + Math.random() * 30);
+        const full = list.find(x => x.maxInflight && x.inflight >= x.maxInflight);
+        const poll = 20 + Math.random() * 30;
+        if (full) await full.waitForSlot(options, poll);
+        else await sleep(poll);
         continue;
       }
       queue(false);
       u.spend(method);
       this.count(u);
       let res;
-      try { res = await u.post(method, params, { maxBytes }); u.answered(); } catch (e) {
+      try { res = await u.post(method, params, { maxBytes, exact: options.exact }); u.answered(); } catch (e) {
         // Another upstream would send the same oversized answer.
         if (e instanceof TooLargeError) { u.answered(); u.stats.ok++; return { error: { code: -32000, message: e.message }, tooLarge: true }; }
         // One reset is routine on the public endpoint, and with one upstream it would fail the call. Reads get a second
@@ -331,17 +364,22 @@ export class Pool {
         u.stats.failed++;
         u.netDown();
         resets.set(u, (resets.get(u) || 0) + 1);
-        if (resets.get(u) >= 2 || NO_RETRY.has(method)) tried.add(u);
+        if (options.singleAttempt || options.combined || resets.get(u) >= 2 || NO_RETRY.has(method)) tried.add(u);
         lastError = { code: -32000, message: `homerpc: ${u.name} unreachable (${e.cause?.code || e.name})` };
         continue;
       }
       const msg = res.body?.error?.message || '';
       if (isRefusal(res.status, msg)) {
+        if (options.singleAttempt) tried.add(u);
         u.blocked.set(method, u.now() + 3_600_000);
         lastError = res.body?.error || { code: -32000, message: `homerpc: ${u.name} refused ${method}` };
         continue;
       }
       if (isLimit(res.status, msg)) {
+        if (options.combined || options.singleAttempt) {
+          tried.add(u);
+          lastError = { code: -32429, message: 'homerpc: upstream rate limited ' + method };
+        }
         u.stats.limited++; u.limited(method, msg);
         u.coolUntil.set(coolScope(method, msg), u.now() + (res.retryAfter ? res.retryAfter * 1000 : 10_000));
         continue;
@@ -353,9 +391,13 @@ export class Pool {
         lastError = { code: -32000, message: `homerpc: ${u.name} HTTP ${res.status}` };
         continue;
       }
+      if ((options.combined || options.singleAttempt) && (res.body.id !== 1 || res.body.jsonrpc !== '2.0' || res.status !== 200)) {
+        u.stats.failed++;
+        return noAnswer({ code: -32000, message: 'homerpc: invalid response envelope' });
+      }
       if (res.body.error) {
         // One upstream lacking a method says nothing about the others.
-        if (res.body.error.code === -32601) { u.blocked.set(method, u.now() + 3_600_000); lastError = res.body.error; continue; }
+        if (res.body.error.code === -32601) { tried.add(u); u.blocked.set(method, u.now() + 3_600_000); lastError = res.body.error; continue; }
         u.stats.ok++;
         return { error: res.body.error };
       }

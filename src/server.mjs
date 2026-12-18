@@ -11,6 +11,7 @@ import { Gateway } from './gateway.mjs';
 import { Hub } from './hub.mjs';
 import { Tracker } from './tracker.mjs';
 import { TradeJournal } from './journal.mjs';
+import { ReadRoutes } from './read-routes.mjs';
 import { Overflow, presets } from './overflow.mjs';
 import { createFallback } from './fallback.mjs';
 import { loadUpstreams, DEFAULT_WS, DEFAULT_TUNNEL_DECLINE } from './upstreams.mjs';
@@ -70,21 +71,23 @@ export function loadTunnel(dataDir) {
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
 
-export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl = DEFAULT_WS, dataDir = join(ROOT, 'data'), hubOptions = {}, poolOptions = {}, holderOptions = {}, trackerOptions = {}, journalOptions = {}, tunnelWaitMs = 2_000, clientPingMs = 30_000, maxClientBuffer = 8 * 2 ** 20, log = () => {}, rateLogMs = 60_000 } = {}) {
+export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl = DEFAULT_WS, dataDir = join(ROOT, 'data'), hubOptions = {}, poolOptions = {}, routeOptions = {}, holderOptions = {}, trackerOptions = {}, journalOptions = {}, tunnelWaitMs = 2_000, clientPingMs = 30_000, maxClientBuffer = 8 * 2 ** 20, log = () => {}, rateLogMs = 60_000 } = {}) {
   const config = loadUpstreams(dataDir, { http: upstreams, ws: [].concat(wsUrl) });   // throws on a bad file
   const overflow = new Overflow(presets(config.overflow, config.http, port));
   const cache = new TxCache(join(dataDir, 'tx-cache.sqlite'));
   const tunnel = loadTunnel(dataDir);
   const pool = new Pool(config.http, { usageFile: join(dataDir, 'usage.json'), ...poolOptions });
-  const gateway = new Gateway({ pool, cache, holderOptions });
+  const routes = config.readRoutes && new ReadRoutes(config.readRoutes, join(dataDir, 'read-credits.sqlite'), routeOptions);
+  const gateway = new Gateway({ pool, routes, cache, holderOptions, denseHistory: config.denseHistory, combineAccounts: config.combineAccounts });
   const hub = new Hub({ url: config.ws, gateway, log, ...hubOptions });
   const journal = new TradeJournal({ file: join(dataDir, 'trade-journal.sqlite'), gateway, log, ...journalOptions });
   const tracker = new Tracker({ hub, gateway, journal, file: join(dataDir, 'tracked.json'), log, ...trackerOptions });
   // Tracking is this PC's own business: a tunnel caller can neither start, end nor list it.
   const local = {
-    homerpcTrack: ([address, o = {}] = []) => tracker.track(address, { hours: o?.hours ?? 6 }),
+    homerpcTrack: ([address, o = {}] = []) => tracker.track(address, { hours: o?.hours ?? 6, trades: o?.trades ?? false }),
     homerpcUntrack: ([address] = []) => tracker.untrack(address),
     homerpcTracked: () => tracker.status(),
+    homerpcTrades: ([mint, options]) => journal.follow(mint, options),
     homerpcJournal: ([mint, options]) => journal.page(mint, options),
   };
   const started = Date.now();
@@ -141,6 +144,7 @@ export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl 
     }
     const mark = (out, why) => Object.assign(out, { [HAND_BACK]: why, [HAND_METHOD]: method });
     try {
+      if ((gateway.accounts || gateway.dense) && caller !== 'local') wait = { ...wait, bypassCombine: true, remote: true };
       const { handBack, ...res } = await gateway.rpc(method, params, wait);
       const out = { jsonrpc: '2.0', id, ...res };
       return handBack ? mark(out, handBack) : out;
@@ -152,7 +156,8 @@ export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl 
 
   // Route individual requests only. A successful batch sibling, a management call or a
   // definitive upstream RPC error must never be replayed at the fallback.
-  async function route(req, caller) {
+  let batchSerial = 0;
+  async function route(req, caller, batchId) {
     const method = req?.method;
     if (caller === 'tunnel' || typeof method !== 'string' || method.startsWith('homerpc') ||
         method === 'requestAirdrop' || /[sS]ubscribe$/.test(method))
@@ -160,6 +165,8 @@ export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl 
     if (config.fallback && direct.has(method)) return fallback.forward(req, 'declined');
     const useLane = caller === 'local' && overflow.supports(method);
     const wait = config.fallback || useLane ? { maxWaitMs: config.fallback?.waitMs ?? 2000 } : {};
+    if (gateway.accounts && method === 'getAccountInfo') Object.assign(wait, { batchId, bypassCombine: !!config.fallback || useLane });
+    if (caller === 'local' && routes?.supports(method)) wait.personal = true;
     const out = await answer(req, caller, wait);
     const reason = out[HAND_BACK];
     if (useLane && (reason === 'busy' || reason === 'noAnswer')) {
@@ -207,7 +214,13 @@ export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl 
           return send(503, Array.isArray(body) ? errs : errs[0]);
         }
       }
-      const out = Array.isArray(body) ? await Promise.all(body.map(b => route(b, caller))) : await route(body, caller);
+      let out;
+      if (Array.isArray(body)) {
+        const id = ++batchSerial;
+        const pending = body.map(b => route(b, caller, id));
+        gateway.accounts?.flushBatch(id);
+        out = await Promise.all(pending);
+      } else out = await route(body, caller);
       // Something homerpc could not answer: the tunnel caller's fallback endpoint takes the whole request.
       if (caller === 'tunnel' && [].concat(out).some(o => o[HAND_BACK])) { handBack([].concat(out)); return send(503, out); }
       // HTTP 429 when the limit is what stopped it, so client retry logic backs off.
@@ -262,10 +275,11 @@ export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl 
 
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, config.bind ?? '127.0.0.1', resolve); });
   void overflow.qualify(pool);
+  void routes?.qualify(pool);
   tracker.resume();
   return {
     port: server.address().port, hub, gateway, pool, cache, clients, wss, tracker, journal,
-    stop: async () => { clearInterval(pinger); clearInterval(rateLog); overflow.stop(); tracker.stop(); journal.stop(); hub.stop(); gateway.stop(); pool.stop(); for (const c of wss.clients) c.terminate(); await new Promise(r => server.close(r)); cache.close(); },
+    stop: async () => { clearInterval(pinger); clearInterval(rateLog); overflow.stop(); routes?.stop(); tracker.stop(); journal.stop(); hub.stop(); gateway.stop(); pool.stop(); for (const c of wss.clients) c.terminate(); await new Promise(r => server.close(r)); cache.close(); },
   };
 }
 

@@ -235,3 +235,18 @@ test('concurrent callers never send past the window', async () => {
   await until(() => p.waiting === 0);
   a.close();
 });
+
+test('a freed slot wakes one foreground waiter and respects promotion without bypassing limits', async () => {
+  const p = new Pool([windowed('unused', { maxInflight: 1 })]);
+  const u = p.upstreams[0], order = [], promoted = { priority: 'background' };
+  const waits = [{ priority: 'background' }, promoted, {}].map((options, i) =>
+    u.waitForSlot(options, 60000).then(() => order.push(i)));
+  promoted.priority = 'live';
+  u.wakeSlot();
+  assert.equal(u.waiters.size, 2);
+  u.wakeSlot();
+  u.wakeSlot();
+  await Promise.all(waits);
+  assert.deepEqual(order, [1, 2, 0]);
+  assert.equal(u.waiters.size, 0);
+});

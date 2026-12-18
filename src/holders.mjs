@@ -91,14 +91,25 @@ export class Holders {
     return info;
   }
 
+  acquire(need) {
+    const now = Date.now();
+    this.window = this.window.filter(x => now - x.at < this.o.budgetWindowMs);
+    if (this.running || this.window.reduce((n, x) => n + x.bytes, 0) + need > this.o.budgetBytes) return false;
+    this.running = true;
+    return true;
+  }
+
+  release(bytes) {
+    this.running = false;
+    if (bytes) this.window.push({ at: Date.now(), bytes });
+  }
+
   // Waits for the one holder slot and for room in the byte budget. A mint never seen counts as maxBytes.
   async slot(estimate, deadline, mint) {
     const need = Math.min(estimate, this.o.budgetBytes);
     for (;;) {
       const now = Date.now();
-      this.window = this.window.filter(x => now - x.at < this.o.budgetWindowMs);
-      const used = this.window.reduce((n, x) => n + x.bytes, 0);
-      if (!this.running && used + need <= this.o.budgetBytes) { this.running = true; return; }
+      if (this.acquire(need)) return;
       if (now >= deadline) throw handBack(`homerpc: holder list for ${mint} could not start within ${this.o.waitMs / 1000} s`);
       await sleep(25);
     }
@@ -107,14 +118,16 @@ export class Holders {
   async fetch(mint) {
     const deadline = Date.now() + this.o.waitMs;
     const info = await this.mint(mint, deadline);
-    await this.slot(this.sizes.get(mint) ?? this.o.maxBytes, deadline, mint);
+    await this.slot(this.strictBudget ? this.o.maxBytes : this.sizes.get(mint) ?? this.o.maxBytes, deadline, mint);
     let res;
     try {
-      res = await this.pool.call('getProgramAccounts', [info.program, { encoding: 'base64', commitment: 'confirmed', withContext: true, dataSlice: { offset: 32, length: SLICE }, filters: [{ memcmp: { offset: 0, bytes: mint } }] }], { maxWaitMs: Math.max(1, deadline - Date.now()), maxBytes: this.o.maxBytes });
+      res = await this.pool.call('getProgramAccounts', [info.program, { encoding: 'base64', commitment: 'confirmed', withContext: true, dataSlice: { offset: 32, length: SLICE }, filters: [{ memcmp: { offset: 0, bytes: mint } }] }], { maxWaitMs: Math.max(1, deadline - Date.now()), maxBytes: this.o.maxBytes, ...(this.strictBudget ? { singleAttempt: true } : {}) });
     } catch (e) {
       if (e instanceof BusyError) throw handBack(`homerpc: holder list for ${mint} could not start within ${this.o.waitMs / 1000} s`);
       throw e;
-    } finally { this.running = false; }
+    } finally {
+      this.release(this.strictBudget && (!res || res.error) && !res?.tooLarge ? this.o.maxBytes : 0);
+    }
     this.stats.fetches++;
     if (res.tooLarge) {
       this.window.push({ at: Date.now(), bytes: this.o.maxBytes });
@@ -197,10 +210,18 @@ export class Holders {
       if (!snap.byAddress) snap.byAddress = [...snap.rows].sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
       const ownerOf = r => (r.owner ??= base58(r.ownerBytes));
       let list = snap.byAddress;
-      if (!p.options?.showZeroBalance) list = list.filter(r => r.amount > 0n);
+      if (!p.options?.showZeroBalance) list = snap.nonzero ??= list.filter(r => r.amount > 0n);
       if (p.owner) list = list.filter(r => ownerOf(r) === p.owner);
       let from = 0;
-      if (p.cursor !== undefined) { from = list.findIndex(r => r.address > String(p.cursor)); if (from < 0) from = list.length; } else if (p.page) from = (p.page - 1) * n;
+      if (p.cursor !== undefined) {
+        const cursor = String(p.cursor);
+        let end = list.length;
+        while (from < end) {
+          const mid = Math.floor((from + end) / 2);
+          if (list[mid].address <= cursor) from = mid + 1;
+          else end = mid;
+        }
+      } else if (p.page) from = (p.page - 1) * n;
       const rows = list.slice(from, from + n);
       return {
         last_indexed_slot: snap.slot, total: rows.length, limit: n,

@@ -26,18 +26,21 @@ export class Tracker {
   }
 
   // Resolves once the subscription is live. Tracking an address again only moves its end.
-  async track(address, { hours = 6, until = null, retry = false } = {}) {
+  async track(address, { hours = 6, until = null, retry = false, trades = false } = {}) {
     if (!isAddress(address)) throw bad('track needs an address');
     if (until === null && !(typeof hours === 'number' && Number.isFinite(hours) && hours > 0 && hours <= MAX_HOURS)) throw bad(`hours must be a number above 0 and at most ${MAX_HOURS}`);
+    if (typeof trades !== 'boolean') throw bad('trades must be true or false');
+    if (trades && !this.journal?.store) throw bad('trades requires a working journal');
     const end = until ?? Date.now() + hours * 3_600_000;
     const held = this.list.get(address);
+    if (held && held.trades !== trades) throw bad('untrack before changing tracking mode');
     if (held) { this.expireAt(held, end); this.save(); return this.describe(held); }
     if (this.list.size >= MAX_TRACKED) throw bad(`at most ${MAX_TRACKED} tracked addresses; untrack one first`);
     const t = {
-      address, until: end, timer: null, stopped: false, workers: 0, warm: [], live: [], known: new Set(),
+      address, trades, until: end, timer: null, stopped: false, workers: 0, warm: [], live: [], known: new Set(),
       stats: { seen: 0, stored: 0, dropped: 0, failed: 0 }, warmup: { rows: 0, queued: 0, held: 0, done: false, error: null },
     };
-    t.client = { send: (m, source) => this.notified(t, m, source) };
+    t.client = { tradesOnly: trades, send: (m, source) => this.notified(t, m, source) };
     t.subscribed = false; t.resubscribes = 0;
     this.list.set(address, t);   // before the await, so a sixth address cannot slip in meanwhile
     try { await this.subscribe(t); } catch (e) {
@@ -65,7 +68,14 @@ export class Tracker {
     t.subId = o.id;
     await o.ready;
     t.subscribed = true;
-    if (!t.stopped) this.journal?.track(t.address, this.hub.currentSlot?.(o.id));
+    if (!t.stopped) {
+      this.journal?.track(t.address, this.hub.currentSlot?.(o.id), t.trades);
+      if (t.trades && !this.journal.active.has(t.address)) {
+        this.hub.drop(t.subId);
+        t.subscribed = false;
+        throw bad('journal could not start');
+      }
+    }
   }
 
   // 2 s doubling to 30 s, until it works, its time ends or it is untracked.
@@ -111,7 +121,7 @@ export class Tracker {
     if (t.stopped || !v?.signature) return;
     this.journal?.observe(t.address, m.params.result, source);
     t.stats.seen++;
-    if (v.err) return;
+    if (v.err || t.trades) return;
     if (!this.remember(t, v.signature)) return;
     t.live.push(v.signature);
     this.cap(t);
@@ -135,6 +145,7 @@ export class Tracker {
 
   // The site's first walk: the newest 1,000 signatures, oldest first, behind live rows.
   async warmUp(t) {
+    if (t.trades) { t.warmup.done = true; return; }
     try {
       const page = await this.gateway.signatures(t.address, { limit: WARM_ROWS, commitment: 'confirmed' }, BACKGROUND);
       if (t.stopped) return;
@@ -167,6 +178,10 @@ export class Tracker {
   async work(t) {
     while (!t.stopped) {
       // Live rows first: a site's backfill after a reconnect asks for the newest; old rows wait for spare calls.
+      if (!t.live.length && this.journal?.hasTradeRepair?.()) {
+        await sleep(250);
+        continue;
+      }
       const sig = t.live.length ? t.live.shift() : t.warm.shift();
       if (sig === undefined) return;
       await this.fetch(t, sig);
@@ -193,7 +208,7 @@ export class Tracker {
     if (!t.stopped) t.stats.failed++;
   }
 
-  describe(t) { return { address: t.address, until: new Date(t.until).toISOString(), hoursLeft: Math.round((t.until - Date.now()) / 360_000) / 10 }; }
+  describe(t) { return { address: t.address, ...(t.trades ? { trades: true } : {}), until: new Date(t.until).toISOString(), hoursLeft: Math.round((t.until - Date.now()) / 360_000) / 10 }; }
 
   status() {
     return [...this.list.values()].map(t => ({ ...this.describe(t), ...t.stats, subscribed: t.subscribed, resubscribes: t.resubscribes, waiting: t.warm.length + t.live.length, warmup: { ...t.warmup }, ...(t.lastError ? { lastError: t.lastError } : {}) }));
@@ -201,7 +216,7 @@ export class Tracker {
 
   save() {
     if (!this.file) return;
-    try { writeJsonAtomic(this.file, { tracked: [...this.list.values()].map(t => ({ address: t.address, until: t.until })) }); } catch (e) { this.log(`tracked.json not written: ${e.code || e.message}`); }
+    try { writeJsonAtomic(this.file, { tracked: [...this.list.values()].map(t => ({ address: t.address, until: t.until, ...(t.trades ? { trades: true } : {}) })) }); } catch (e) { this.log(`tracked.json not written: ${e.code || e.message}`); }
   }
 
   // Picks the list up after a restart, each address with the time it had left.
@@ -210,7 +225,7 @@ export class Tracker {
     let saved = [];
     try { saved = JSON.parse(readFileSync(this.file, 'utf8')).tracked || []; } catch { this.log('tracked.json unreadable, starting with no tracked addresses'); }
     const now = Date.now();
-    return saved.filter(x => isAddress(x?.address) && x.until > now).slice(0, MAX_TRACKED).map(x => this.track(x.address, { until: x.until, retry: true }).catch(e => this.log(`resume tracking ${x.address} failed: ${e?.message || e}`)));
+    return saved.filter(x => isAddress(x?.address) && x.until > now).slice(0, MAX_TRACKED).map(x => this.track(x.address, { until: x.until, retry: true, trades: x.trades ?? false }).catch(e => this.log(`resume tracking ${x.address} failed: ${e?.message || e}`)));
   }
 
   // Stops the workers and timers; the list stays in the file for the next start.

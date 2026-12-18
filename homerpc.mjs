@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The switch: node homerpc.mjs init | on [hours] | off | status | check | track <address> [hours] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token
+// The switch: node homerpc.mjs init | on [hours] | off | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token
 import './src/quiet.mjs';   // first, so it also covers warnings raised while the other modules load
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -72,10 +72,12 @@ async function local(method, params) {
   return body.result;
 }
 
-async function track(address, hours) {
-  if (!address) throw new Error('usage: node homerpc.mjs track <address> [hours]');
-  const r = await local('homerpcTrack', [address, hours === undefined ? {} : { hours: Number(hours) }]);
-  console.log(`tracking ${r.address} until ${r.until} (${r.hoursLeft} h left)`);
+async function track(address, ...args) {
+  const trades = args.includes('--trades');
+  const [hours, extra] = args.filter(a => a !== '--trades');
+  if (!address || extra !== undefined || args.length > (trades ? 2 : 1)) throw new Error('usage: node homerpc.mjs track <address> [hours] [--trades]');
+  const r = await local('homerpcTrack', [address, { ...(hours === undefined ? {} : { hours: Number(hours) }), ...(trades ? { trades } : {}) }]);
+  console.log(`tracking ${r.address}${r.trades ? ' (trades only)' : ''} until ${r.until} (${r.hoursLeft} h left)`);
 }
 
 async function untrack(address) {
@@ -113,9 +115,9 @@ try {
   else if (cmd === 'check') { process.exitCode = await runCheck({ ...loadUpstreams(DATA), port: PORT, dataDir: DATA }); }
   else if (cmd === 'secret-url') process.exitCode = secretUrl({ dataDir: DATA });
   else if (cmd === 'rotate-token') console.log(rotateToken({ dataDir: DATA }));
-  else if (cmd === 'track') await track(process.argv[3], process.argv[4]);
+  else if (cmd === 'track') await track(...process.argv.slice(3));
   else if (cmd === 'untrack') await untrack(process.argv[3]);
-  else { console.log('usage: node homerpc.mjs init | on [hours] | off | status | check | track <address> [hours] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token'); process.exitCode = 1; }
+  else { console.log('usage: node homerpc.mjs init | on [hours] | off | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token'); process.exitCode = 1; }
 } catch (e) {
   // One line, no stack: these are for people at a terminal.
   console.error(`homerpc ${cmd}: ${String(e?.message || e).split('\n')[0]}`);

@@ -72,7 +72,7 @@ export function publicRequest(host) {
   };
 }
 
-export async function runCheck({ http, ws, fallback, overflow, port, dataDir, metricsPort = port + 1, resolve = h => dnsLookup(h).then(r => r.address), tunnelRequest = null, timeoutMs = 10_000, print = console.log }) {
+export async function runCheck({ denseHistory, readRoutes, combineAccounts, http, ws, fallback, overflow, port, dataDir, metricsPort = port + 1, resolve = h => dnsLookup(h).then(r => r.address), tunnelRequest = null, timeoutMs = 10_000, print = console.log }) {
   let fails = 0, warns = 0, token = null;
   const line = (level, what, detail = '') => {
     if (level === 'FAIL') fails++;
@@ -81,6 +81,9 @@ export async function runCheck({ http, ws, fallback, overflow, port, dataDir, me
     print(token ? text.replaceAll(token, '<token>') : text);
   };
 
+  line('PASS', 'dense history', denseHistory ? 'enabled for finalized full JSON pages' : 'off');
+  line('PASS', 'account grouping', combineAccounts ? 'enabled for compatible local base64 reads' : 'off');
+  for (const r of readRoutes ?? []) line('PASS', 'read route ' + r.name, 'configured for ' + r.period + ', no paid probe in check');
   // Regular upstreams: their lines wait until all are tried. One that cannot be resolved or reached is a WARN while
   // another one passes its getSlot, and
   // a FAIL only when none does.
@@ -131,6 +134,10 @@ export async function runCheck({ http, ws, fallback, overflow, port, dataDir, me
   if (!s && await foreignListener(port)) line('FAIL', 'server', `port ${port} is in use by another program`);
   else if (!s) line('WARN', 'server', `off on port ${port}`);
   else {
+    for (const r of s.readRoutes ?? []) line(r.state === 'ready' && r.remaining ? 'PASS' : 'WARN', 'read route ' + r.name,
+      r.state + ', ' + r.remaining + ' credits left');
+    for (const t of s.journal?.tracked ?? []) if (t.tradesOnly)
+      line(t.lastError || t.holesOpen ? 'WARN' : 'PASS', 'trades ' + t.mint, t.trades + ' trades, ' + t.holesOpen + ' holes, checked through ' + (t.checkedThrough ?? 'pending'));
     const h = s.hub || {};
     line('PASS', 'server', `pid ${s.pid}, up ${s.uptimeSecs} s, ${h.subscriptions ?? 0} subscriptions, ${s.clients?.connected ?? 0} clients, cache ${s.cache?.rows ?? 0} rows`);
     for (const u of s.upstreams || []) line(u.capped ? 'WARN' : 'PASS', `upstream ${u.name}`, `ok ${u.ok}, limited ${u.limited}, failed ${u.failed}${u.capped ? ', capped for today' : ''}${u.cooling?.length ? `, cooling ${u.cooling.join(' ')}` : ''}`);

@@ -470,7 +470,8 @@ export class Hub {
     return lane.lastSlotAt >= (s.ackedAt ?? 0) || now - (s.ackedAt ?? 0) >= BASELINE_WAIT_MS || lane.heartbeat === false;
   }
 
-  repairable(s) { return !!s.mention && s.lane !== this.heavy; }
+  repairable(s) { return !!s.mention && s.lane !== this.heavy &&
+    (!s.clients?.size || [...s.clients.values()].some(c => !c.tradesOnly)); }
   urgent(s, now) { return !s.baselined || s.dirty || s.dueNow || (s.followUpAt > 0 && now >= s.followUpAt); }
 
   // One history pass per subscription at once would spend the whole rate limit in one tick and starve the sites, so

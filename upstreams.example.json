@@ -2,12 +2,17 @@
   "_comments": [
     "Copy to data/upstreams.json or run node homerpc.mjs init. Restart after editing.",
     "Keep this file private. No provider credentials are needed for the defaults.",
+    "Trades-only is per mint. Run node homerpc.mjs track <mint> --trades.",
+    "PublicNode is off. See README for the optional http entry and review terms before using it.",
     "Set fallback to an object with url and optional headers. Use HTTPS outside loopback.",
     "Set overflow to a list of read presets. See README for eligibility and quotas.",
     "Set bind to 0.0.0.0 only with a random token of at least 32 characters on a trusted network.",
     "replaceDefaults needs at least one HTTP entry with name, url and rps. Also set ws when changing networks."
   ],
   "bind": "127.0.0.1",
+  "denseHistory": false,
+  "readRoutes": [],
+  "combineAccounts": true,
   "fallback": null,
   "overflow": [],
   "replaceDefaults": false,

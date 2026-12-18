@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Pool } from '../src/pool.mjs';
 import { start } from '../src/server.mjs';
 import { DEFAULT_TUNNEL_DECLINE } from '../src/upstreams.mjs';
-import { TOKEN, TOKEN_2022, base58, uiString, reuseMs } from '../src/holders.mjs';
+import { Holders, TOKEN, TOKEN_2022, base58, uiString, reuseMs } from '../src/holders.mjs';
 import { fakeRpc, up, tmp, sleep } from './helpers.mjs';
 
 const addr = n => base58(Buffer.alloc(32, n));
@@ -336,4 +336,18 @@ test('a batch through the tunnel with a failing holder call goes to the fallback
   assert.equal(r.body.length, 2);
   assert.match(r.body[1].error.message, /failed upstream \(-32000 homerpc: a HTTP 500\)/);
   await done();
+});
+
+test('reused holder pages seek strictly after the cursor and keep zero and owner filters separate', async () => {
+  const h = new Holders(), mint = addr(7);
+  const set = addresses => h.snaps.set(mint, { at: Date.now(), reuse: Infinity, slot: 1,
+    rows: addresses.map((address, i) => ({ address, owner: addr(i % 2 + 1), amount: BigInt(i), delegated: 0n })) });
+  set(['b', 'd', 'f', 'h']);
+  const read = async opts => (await h.tokenAccounts([{ mint, ...opts }])).result.token_accounts.map(x => x.address);
+  assert.deepEqual(await read({ cursor: 'd' }), ['f', 'h']);
+  assert.deepEqual(await read({ cursor: 'e', owner: addr(1) }), ['f']);
+  assert.deepEqual(await read({ cursor: 'z' }), []);
+  assert.deepEqual(await read({ cursor: 'a', options: { showZeroBalance: true } }), ['b', 'd', 'f', 'h']);
+  set(['m', 'n']);
+  assert.deepEqual(await read({}), ['n']);
 });

@@ -147,11 +147,11 @@ test('a relay 429 sets its cooldown from "Retry after <n>ms": 2 s without it, at
 test('upstreams.json: "jito": false and replaceDefaults remove the relays; relay entries are validated', () => {
   const dir = tmp(), f = join(dir, 'upstreams.json');
   const names = () => loadUpstreams(dir).http.map(u => u.name);
-  assert.deepEqual(names(), ['solana', 'publicnode', 'jito-slc', 'jito-ny']);
+  assert.deepEqual(names(), ['solana', 'jito-slc', 'jito-ny']);
   writeFileSync(f, JSON.stringify({ jito: false }));
-  assert.deepEqual(names(), ['solana', 'publicnode']);
+  assert.deepEqual(names(), ['solana']);
   writeFileSync(f, JSON.stringify({ jito: true, http: [{ name: 'myrelay', url: 'https://relay.example.com/api/v1/transactions', rps: 1, relay: true }] }));
-  assert.deepEqual(names(), ['solana', 'publicnode', 'jito-slc', 'jito-ny', 'myrelay']);
+  assert.deepEqual(names(), ['solana', 'jito-slc', 'jito-ny', 'myrelay']);
   assert.deepEqual(loadUpstreams(dir).http.at(-1), { name: 'myrelay', url: 'https://relay.example.com/api/v1/transactions', rps: 1, relay: true, only: ['sendTransaction'], history: false, methodRps: 1, burst: 1 });
   writeFileSync(f, JSON.stringify({ replaceDefaults: true, http: [{ name: 'mine', url: 'http://127.0.0.1:1', rps: 5 }] }));
   assert.deepEqual(names(), ['mine']);

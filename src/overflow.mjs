@@ -1,7 +1,7 @@
 // Optional local-client reads only. Never add a lane to Pool, broadcasts, journal scans or subscription repairs.
-const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
-const SAMPLE = '2j8Fzim6MxsdntC3qoHfwKdGLN7Xy2uJdc4hbeCcHx9daLmodmKTY6RYpQKvATa25j8FyPAHTtnstq62R8p8Pk9s';
-const SLOT = 482794448;
+export const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+export const SAMPLE = '2j8Fzim6MxsdntC3qoHfwKdGLN7Xy2uJdc4hbeCcHx9daLmodmKTY6RYpQKvATa25j8FyPAHTtnstq62R8p8Pk9s';
+export const SLOT = 482794448;
 const final = { commitment: 'finalized' };
 const tx = { ...final, encoding: 'json', maxSupportedTransactionVersion: 0 };
 const methods = new Set(['getSlot', 'getBalance', 'getTransaction']);

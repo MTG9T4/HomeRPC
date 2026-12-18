@@ -40,7 +40,7 @@ Set `HOMERPC_PORT` or `HOMERPC_DATA` consistently for all commands to change the
 
 Standard JSON-RPC methods pass through when an upstream supports them. Examples include `getBalance`, `getSlot`, `getAccountInfo`, `getMultipleAccounts`, `getLatestBlockhash`, `getSignatureStatuses`, `getSignaturesForAddress`, `getTransaction`, `getProgramAccounts`, `simulateTransaction` and `sendTransaction`. HTTP batches are limited to 100 items and request bodies to 4 MiB. WebSocket supports shared logs, account, slot, program, root and signature subscriptions and their unsubscribe calls. Only single-address logs get gap repair. Whole-program subscriptions can lose events.
 
-| Helius-compatible method | Local implementation and differences |
+| Additional method | Local implementation and differences |
 | --- | --- |
 | `getTransactionsForAddress` | Walk signature pages and optionally fetch full bodies. Supports ascending or descending order, status, slot and block time filters. No token-account expansion. Up to 200,000 signatures for ascending order. Unavailable bodies are omitted. Index zero is preserved. Missing transactionIndex is null. Local pagination tokens are specific to this implementation. |
 | `getPriorityFeeEstimate` | Percentiles of recent prioritization fees, with an active reference account when fees are all zero. Approximate, without a proprietary model. |
@@ -49,11 +49,23 @@ Standard JSON-RPC methods pass through when an upstream supports them. Examples 
 
 There is **no uptime guarantee**, full DAS index, Enhanced REST API, staked sending or guarantee of complete history for arbitrary wallets. Without a fallback, indexed methods such as `getAsset`, `getAssetBatch`, `getAssetsByOwner` and `searchAssets` return errors. Large backfills are slow. Cold unique requests still consume upstream quota. Public rate limits are shared per IP. Follow each provider's terms. [Solana public endpoints](https://solana.com/developers/docs/references/clusters) are for development and may throttle or block traffic. Use dedicated infrastructure for production.
 
-By default the HTTP pool includes Solana mainnet and [PublicNode](https://solana.publicnode.com/), plus two Jito send relays. The socket uses Solana mainnet. A signed send can reach multiple services. With preflight enabled, regular providers race first. Relays receive the transaction after success or as a last resort if no regular provider gave a verdict. With skipPreflight they race immediately. Set `"jito": false` to remove the default relays. Verify provider policies and data sharing before submitting anything.
+By default the HTTP pool uses Solana mainnet plus two Jito send relays. The socket uses Solana mainnet. A signed send can reach multiple services. With preflight enabled, regular providers race first. Relays receive the transaction after success or as a last resort if no regular provider gave a verdict. With skipPreflight they race immediately. Set `"jito": false` to remove the default relays. Verify provider policies and data sharing before submitting anything.
+
+### Opt in to PublicNode
+
+PublicNode is off by default. Review its terms for your intended use first. To restore the previous secondary endpoint, replace the empty `http` array in `data/upstreams.json` with the following entry, keep `replaceDefaults` false and restart. If you already have custom entries, append just the object. This general endpoint can also receive signed sends.
+
+```json
+{
+  "http": [
+    { "name": "publicnode", "url": "https://solana-rpc.publicnode.com", "rps": 6, "methodRps": 6, "burst": 6, "history": false }
+  ]
+}
+```
 
 ## Optional routing
 
-Leave `fallback` null for local answers and errors only. Busy single calls return HTTP 429. To use your own provider, set the following field in the private JSON file, replacing the example address. Put credentials in the URL or use the provider's header name and value in `headers`. Use HTTPS except for a loopback test server.
+Leave `fallback` null for local answers and errors only. Busy single calls return HTTP 429. To use a provider whose terms allow your use, set the following field in the private JSON file, replacing the example address. Put credentials in the URL or use the provider's header name and value in `headers`. Use HTTPS except for a loopback test server.
 
 ```json
 {
@@ -124,3 +136,50 @@ One Windows run with Node 26.13.0 gave the following results. Both benchmarks us
 | 10 HTTP waves of 30 requests, 60 unique signatures, 30 ms mock latency | 300 correct, 60 calls, 499 ms | 300 correct, 0 calls, 89 ms |
 
 Thirty cursor variants shared one older page. The gap fixture recovered three deliberately missed rows in three bounded repair passes. Timings depend on hardware, concurrency and cache state. These figures measure duplicate suppression and local overhead. Mainnet throughput depends on upstream capacity.
+
+### Combine simultaneous account reads
+
+On by default. Set `"combineAccounts": false` in `data/upstreams.json` and restart to turn it off. Local explicit base64 `getAccountInfo` calls with matching commitment, slice and minimum slot can share one `getMultipleAccounts` request for up to 100 distinct keys. Each reply keeps its ID and receives the group's context. Batches flush immediately. Independent requests wait about 2 ms alone, longer during a burst. Serial clients should use the native group directly.
+
+This skips tunnel and LAN callers, configured fallback and eligible overflow paths. Use a source that supports both methods. A rejected or malformed group fails together, with a 16 MiB decoded response limit and no automatic burst of single retries. See `/status.accounts` for eligible reads, grouped keys, groups, singles and failures. The gain depends on concurrency and available quota. In one live mainnet run on 2026-12-18, 60 different accounts requested at once took 15.3 s in 60 calls without grouping and 0.19 s in one call with it. A lone read takes about 2 ms longer.
+
+### Follow trades without warming every transaction
+
+Run `node homerpc.mjs track <mint> [hours] --trades` or call local `homerpcTrack` with `[mint, {"trades":true}]`. Untrack first to change modes. This persists across restarts, skips the initial body queue and records supported live events. Individual `getTransaction` requests still work. Finalized scans spend spare capacity on gaps, oldest eligible slot first. A separate ordinary subscriber still gets its usual repairs.
+
+Poll locally over HTTP or WebSocket with the same cursor rules as the journal.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"homerpcTrades","params":["<mint>",{"limit":100}]}
+```
+
+Drain `hasMore` before settling. Save `nextCursor` with your applied changes, pass it as `after` and keep polling even on empty pages. `finalizedThrough` covers only a contiguous verified interval from the current retained start. It can be null or retreat if new gaps appear. Recheck coverage on every poll, even when no payload changed. Replay from the start to refresh final positions and times. `tracking: false` means the retained view is no longer updating. Check `journal.tracked` in status for oldest hole age, scan errors and open holes.
+
+### Budgeted local reads
+
+`readRoutes` is empty by default. Use only a provider whose terms allow your use. This optional path serves local cache misses when the normal pool has no immediate capacity. It never handles signed sends, simulations, background work or tunnel requests. Example structure with deliberately unusable placeholders and illustrative costs only
+
+```json
+{
+  "readRoutes": [{
+    "url": "<private HTTPS mainnet URL>",
+    "period": "YYYY-MM",
+    "credits": 100,
+    "rps": 1,
+    "history": false,
+    "costs": { "getGenesisHash": 1, "getSlot": 1, "getBalance": 2 }
+  }]
+}
+```
+
+Use a single account and URL per supported domain family (`alchemy.com`, `quiknode.pro`, `chainstack.com`). Aliases and reuse across HTTP, socket and fallback configurations are refused for these routes. The domain list is a configuration restriction, with no assurance about plan eligibility. Enter the current UTC month, worst-case per-attempt costs and a conservative rate for the most restrictive enabled method. Set `history` true and add a `getTransaction` cost only for an archive with JSON transaction support. Omit optional methods to disable them.
+
+At startup HomeRPC charges for a mainnet and finalized lag check, plus an old transaction probe for archive reads. A failed check disables that route until restart. Among ready routes it favors low recent latency and a larger unspent share, saving archive capacity for history. A missing transaction falls through. See `readRoutes` on /status. `check` does not probe these keys.
+
+**Use a provider-side hard stop and a dedicated allocation.** Set credits below your verified unused allowance. The local ceiling covers this data directory only. HomeRPC cannot see other use, variable billing or your provider's reset date. Never delete or roll back `data/read-credits.sqlite`. Each attempted read is debited before dispatch, including failures. The period expires without automatic renewal. Reconcile usage before entering a new month and restarting. Keep all keyed URLs private.
+
+### Dense finalized history
+
+Set `"denseHistory": true` to allow local `getTransactionsForAddress` pages with `transactionDetails: "full"`, explicit `commitment: "finalized"`, JSON encoding and version ceiling 0 or 1 to use whole blocks. The gateway needs at least 32 distinct uncached finalized signatures in the same known slot after filters. It requests full transactions with rewards and checks signatures, versions, errors, time and any known index. Position comes from the block array. Missing or suspect rows take the regular transaction path.
+
+This can use much more bandwidth. The decoded cap is 128 KiB per wanted signature, up to 8 MiB per block, under a shared 60 MiB per 30 seconds with holder scans. In this mode scans reserve their full limit, run one at a time and do not retry automatically. A busy scan skips the block optimization. Block results stay on the current page and never enter the transaction cache. Inspect `denseHistory` in /status for attempts, useful blocks, bodies, skipped reads and charged bytes.

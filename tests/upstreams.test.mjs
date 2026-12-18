@@ -30,14 +30,18 @@ test('a bad config names the field and never the URL', () => {
 
 test('the file adds to the defaults, or replaces them, and names stay unique', () => {
   const dir = tmp(), f = join(dir, 'upstreams.json');
-  assert.deepEqual(loadUpstreams(dir), { http: DEFAULT_UPSTREAMS, ws: DEFAULT_WS, tunnelDecline: DEFAULT_TUNNEL_DECLINE });
+  assert.deepEqual(loadUpstreams(dir), { combineAccounts: true, http: DEFAULT_UPSTREAMS, ws: DEFAULT_WS, tunnelDecline: DEFAULT_TUNNEL_DECLINE });
+  writeFileSync(f, '{}');
+  assert.equal(loadUpstreams(dir).combineAccounts, true, 'grouping is on unless the file turns it off');
+  writeFileSync(f, JSON.stringify({ combineAccounts: false }));
+  assert.equal(loadUpstreams(dir).combineAccounts, false);
   writeFileSync(f, JSON.stringify({ http: [{ name: 'holders', url: KEYED, rps: 2, only: ['getTokenLargestAccounts'], dailyCap: 1000 }], ws: ['wss://two.example.com/x'] }));
   const add = loadUpstreams(dir);
-  assert.deepEqual(add.http.map(u => u.name), ['solana', 'publicnode', 'jito-slc', 'jito-ny', 'holders']);
-  assert.deepEqual(add.http[4], { name: 'holders', url: KEYED, rps: 2, methodRps: 2, burst: 2, history: false, only: ['getTokenLargestAccounts'], dailyCap: 1000 });
+  assert.deepEqual(add.http.map(u => u.name), ['solana', 'jito-slc', 'jito-ny', 'holders']);
+  assert.deepEqual(add.http[3], { name: 'holders', url: KEYED, rps: 2, methodRps: 2, burst: 2, history: false, only: ['getTokenLargestAccounts'], dailyCap: 1000 });
   assert.deepEqual(add.ws, [...DEFAULT_WS, 'wss://two.example.com/x']);
   writeFileSync(f, JSON.stringify({ replaceDefaults: true, http: [{ name: 'mine', url: 'http://127.0.0.1:1', rps: 5 }], ws: ['ws://127.0.0.1:2'] }));
-  assert.deepEqual(loadUpstreams(dir), { http: [{ name: 'mine', url: 'http://127.0.0.1:1', rps: 5, methodRps: 5, burst: 5, history: false }], ws: ['ws://127.0.0.1:2'], tunnelDecline: DEFAULT_TUNNEL_DECLINE });
+  assert.deepEqual(loadUpstreams(dir), { combineAccounts: true, http: [{ name: 'mine', url: 'http://127.0.0.1:1', rps: 5, methodRps: 5, burst: 5, history: false }], ws: ['ws://127.0.0.1:2'], tunnelDecline: DEFAULT_TUNNEL_DECLINE });
   writeFileSync(f, JSON.stringify({ http: [{ name: 'solana', url: KEYED, rps: 1 }] }));
   assert.throws(() => loadUpstreams(dir), /two upstreams are named "solana"/);
   writeFileSync(f, `{ "http": [ { "url": "${KEYED}", } ] }`);
@@ -120,4 +124,19 @@ test('a stall moves the lane to the next URL', async () => {
   assert.equal(await until(() => [...c2.live.values()].some(l => l.method === 'logsSubscribe'), 4000), true);
   assert.ok(s.hub.light.stalls >= 1);
   a.ws.close(); await s.stop(); c1.close(); c2.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+test('PublicNode is opt-in and the documented JSON restores the secondary provider once', () => {
+  const dir = tmp();
+  try {
+    const defaults = loadUpstreams(dir);
+    assert(!defaults.http.some(u => u.name === 'publicnode'));
+    const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8');
+    const json = readme.split('### Opt in to PublicNode')[1].split('```json')[1].split('```')[0];
+    writeFileSync(join(dir, 'upstreams.json'), json);
+    assert.deepEqual(loadUpstreams(dir).http.filter(u => u.name === 'publicnode'), [
+      { name: 'publicnode', url: 'https://solana-rpc.publicnode.com', rps: 6, methodRps: 6, burst: 6, history: false }]);
+    assert(readme.includes('a provider whose terms allow your use'));
+    assert(!/Helius (competitor|replacement)/i.test(readme));
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20 }); }
 });
