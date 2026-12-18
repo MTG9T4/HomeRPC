@@ -1,0 +1,22 @@
+{
+  "name": "homerpc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Solana RPC gateway with shared subscriptions, transaction caching and gap repair.",
+  "bin": {
+    "homerpc": "homerpc.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "on": "node homerpc.mjs on",
+    "off": "node homerpc.mjs off",
+    "status": "node homerpc.mjs status",
+    "test": "node --no-warnings --test --test-timeout=12000 --test-force-exit tests/"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
