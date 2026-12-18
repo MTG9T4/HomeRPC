@@ -1,6 +1,6 @@
 // What `node homerpc.mjs on | off | status` does, with every path passed in so tests can use a temp folder.
 import { spawn, execFileSync } from 'node:child_process';
-import { openSync, closeSync, mkdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { openSync, closeSync, mkdirSync, readFileSync, readlinkSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, basename, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
@@ -14,6 +14,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export function imageOf(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   try {
+    // Linux ps reports the main thread's name, which newer Node versions change ("node-MainThread").
+    if (process.platform === 'linux') {
+      try { return basename(readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, '')).toLowerCase(); } catch { /* not ours to read: ask ps */ }
+    }
     if (process.platform !== 'win32') {
       const name = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 3000 }).trim();
       return name ? basename(name).toLowerCase() : null;

@@ -14,7 +14,7 @@
     "on": "node homerpc.mjs on",
     "off": "node homerpc.mjs off",
     "status": "node homerpc.mjs status",
-    "test": "node --no-warnings --test --test-timeout=12000 --test-force-exit tests/"
+    "test": "node --no-warnings --test --test-timeout=12000 --test-force-exit \"tests/*.test.mjs\""
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -9,14 +9,15 @@ import { tmp, sleep, until } from './helpers.mjs';
 
 const SUPERVISE = pathToFileURL(join(import.meta.dirname, '..', 'src', 'supervise.mjs')).href;
 
-// A writer in another process rewrites pids.json `count` times as fast as it can (giving up after `ms`), alternating a
+// A writer in another process rewrites pids.json `count` times, 5 ms apart so a fast machine still gives the reader
+// time to look (giving up after `ms`), alternating a
 // server pid and null, the way the supervisor does around a restart. It never writes any other server pid. A count, not
 // a duration: on a loaded machine one write has taken seconds (2026-11-10), and a time window then proves nothing.
 function writer(dir, count, ms) {
   const code = `import { writeJsonAtomic } from ${JSON.stringify(SUPERVISE)}; import { join } from 'node:path';
 const end = Date.now() + ${ms}; let n = 0;
 let direct = 0;
-while (n < ${count} && Date.now() < end) if (!writeJsonAtomic(join(${JSON.stringify(dir)}, 'pids.json'), { supervisor: 1, server: n++ % 2 ? null : 111, cloudflared: null })) direct++;
+while (n < ${count} && Date.now() < end) if (!writeJsonAtomic(join(${JSON.stringify(dir)}, 'pids.json'), { supervisor: 1, server: n++ % 2 ? null : 111, cloudflared: null })) direct++; else await new Promise(r => setTimeout(r, 5));
 console.log(n + ' ' + direct);`;
   const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
   let out = '';
