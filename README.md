@@ -4,6 +4,21 @@ Run one Solana RPC endpoint on your computer for scripts, wallet research and sm
 
 ![HomeRPC compared with Helius Developer. Subscription per year: $0 against $588. Monthly usage cap: none against 10M credits. Account and API key: not needed against required. Re-reading a transaction: free from your disk against 1 credit each time. Runs on your computer against their cloud. Open source under MIT against closed. Best for bots, scripts and small apps. Paid Helius plans allow more requests per second and have more features. Prices from helius.dev on 18 December 2026. Not affiliated.](docs/homerpc-vs-helius.png)
 
+## See it work
+
+```sh
+npx homerpc demo
+```
+
+This takes a few seconds and needs no wallet, key or sign-up. It starts HomeRPC with an empty temporary folder, makes about four public reads on Solana mainnet and shows you four things.
+
+1. HomeRPC and Solana report the same current slot.
+2. New slots arrive live.
+3. Four reads of one transaction cost one call to Solana. The repeats come from your computer.
+4. Twelve accounts asked for at once cost one call.
+
+Try it with any transaction older than a minute: `npx homerpc demo <signature>`. Each check prints PASS or FAIL. The code is in [src/demo.mjs](src/demo.mjs).
+
 ## Install
 
 You need **Node.js 24 or newer** on Windows, macOS or Linux. Use a standard build with `node:sqlite`, global WebSocket and fetch, AbortSignal, crypto and zlib. The only runtime package is `ws`.
@@ -36,6 +51,7 @@ Run `homerpc off` when done.
 
 | Command after `homerpc` | Effect |
 | --- | --- |
+| `demo [signature]` | Prove on live mainnet data that it works. Uses its own temporary folder and leaves a running HomeRPC alone. |
 | `init` | Create the optional JSON configuration. Lines in the `_comments` array are explanatory. |
 | `on [hours]` | Start a detached supervisor for 12 hours by default, range 0.1 to 72. Running it again extends the deadline without restarting. |
 | `off` | Stop matching processes and clear the timer. Check status if process inspection fails. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The switch: node homerpc.mjs init | on [hours] | off | always [off] | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token
+// The switch: node homerpc.mjs demo [signature] | init | on [hours] | off | always [off] | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token
 import './src/quiet.mjs';   // first, so it also covers warnings raised while the other modules load
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -127,6 +127,11 @@ try {
       console.log('Kept existing upstreams.json unchanged.');
     }
   }
+  else if (cmd === 'demo') {
+    const { runDemo } = await import('./src/demo.mjs');
+    const tty = process.stdout.isTTY;
+    process.exitCode = await runDemo({ signature: process.argv[3], color: tty && !process.env.NO_COLOR, pauseMs: tty ? 900 : 0 }) ? 0 : 1;
+  }
   else if (cmd === 'on') await on(process.argv[3]);
   else if (cmd === 'off') await off();
   else if (cmd === 'always') await always(process.argv[3]);
@@ -138,7 +143,7 @@ try {
   else if (cmd === 'rotate-token') console.log(rotateToken({ dataDir: DATA }));
   else if (cmd === 'track') await track(...process.argv.slice(3));
   else if (cmd === 'untrack') await untrack(process.argv[3]);
-  else { console.log(hint('usage: node homerpc.mjs init | on [hours] | off | always [off] | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token')); process.exitCode = 1; }
+  else { console.log(hint('usage: node homerpc.mjs demo [signature] | init | on [hours] | off | always [off] | status | check | track <address> [hours] [--trades] | untrack <address> | tunnel-init <hostname> | copy-url | secret-url | rotate-token')); process.exitCode = 1; }
 } catch (e) {
   // One line, no stack: these are for people at a terminal.
   console.error(`homerpc ${cmd}: ${hint(String(e?.message || e).split('\n')[0])}`);

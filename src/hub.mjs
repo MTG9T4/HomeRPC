@@ -30,8 +30,11 @@ const NOTIFY = { logsSubscribe: 'logsNotification', accountSubscribe: 'accountNo
 const mentionOf = (method, params) => (method === 'logsSubscribe' ? params?.[0]?.mentions?.[0] ?? null : null);
 const isHeavy = (method, params) => method === 'programSubscribe' || (method === 'logsSubscribe' && (typeof params?.[0] === 'string' || PROGRAMS.has(mentionOf(method, params))));
 
-class Lane {   // one upstream socket
-  constructor(hub, name) { Object.assign(this, { hub, name, ws: null, open: false, pending: new Map(), byUpstreamId: new Map(), reqId: 1, closes: 0, badFrames: 0, stalls: 0, backoff: 250, lastMessageAt: 0, lastSlot: null, lastSlotAt: 0, beatId: null, heartbeat: null, urlIndex: 0, failedConnects: 0 }); }
+// One upstream socket. Solana gives identical subscriptions on one connection the same id (seen 2026-12-18), and it
+// treats a left-out option and its default as identical. So an id can belong to several of ours, and to the heartbeat:
+// each gets the frame, and the upstream is told to stop only when the last one leaves.
+class Lane {
+  constructor(hub, name) { Object.assign(this, { hub, name, ws: null, open: false, pending: new Map(), byUpstreamId: new Map(), released: new Map(), reqId: 1, closes: 0, badFrames: 0, stalls: 0, backoff: 250, lastMessageAt: 0, lastSlot: null, lastSlotAt: 0, beatId: null, heartbeat: null, urlIndex: 0, failedConnects: 0 }); }
   url() { return this.hub.urls[this.urlIndex % this.hub.urls.length]; }
   // Another URL after 3 failed connects in a row or a stall. Logs and status show the host only: a path can hold a key.
   next(why) {
@@ -71,7 +74,7 @@ class Lane {   // one upstream socket
     if (this.ws !== ws) return;
     this.ws = null; this.open = false; this.closes++; this.beatId = null; this.heartbeat = null;
     if (!ws.opened && ++this.failedConnects >= 3) this.next('3 failed connects');
-    this.pending.clear(); this.byUpstreamId.clear();
+    this.pending.clear(); this.byUpstreamId.clear(); this.released.clear();
     for (const s of this.hub.subs.values()) if (s.lane === this) s.upstreamId = null;
     if (this.hub.stopped) return;
     if (![...this.hub.subs.values()].some(s => s.lane === this)) return this.hub.log(`${this.name} socket closed, no subscriptions left`);
@@ -98,8 +101,18 @@ class Lane {   // one upstream socket
   }
   unsubscribe(s) {
     if (!this.open || s.upstreamId === null) return;
-    this.byUpstreamId.delete(s.upstreamId);
-    this.ws.send(JSON.stringify({ jsonrpc: '2.0', id: this.reqId++, method: s.method.replace('Subscribe', 'Unsubscribe'), params: [s.upstreamId] }));
+    const id = s.upstreamId, owners = this.byUpstreamId.get(id);
+    s.upstreamId = null;
+    owners?.delete(s);
+    if (owners && !owners.size) this.byUpstreamId.delete(id);
+    this.release(id, s.method);
+  }
+  release(id, method) {
+    // The heartbeat is a slotSubscribe too, and may still be waiting for its own ack.
+    if (!this.open || this.byUpstreamId.has(id) || id === this.beatId || (method === 'slotSubscribe' && this.heartbeat !== false)) return;
+    const reqId = this.reqId++;
+    this.released.set(id, reqId);
+    this.ws.send(JSON.stringify({ jsonrpc: '2.0', id: reqId, method: method.replace('Subscribe', 'Unsubscribe'), params: [id] }));
   }
   onMessage(m) {
     if (m.id !== undefined) {
@@ -115,15 +128,19 @@ class Lane {   // one upstream socket
       }
       // Everyone left, or it timed out, before the upstream answered: nobody owns this upstream subscription.
       if (this.hub.subs.get(p.s.key) !== p.s) {
-        if (!m.error && m.result !== undefined && this.open) this.ws.send(JSON.stringify({ jsonrpc: '2.0', id: this.reqId++, method: p.s.method.replace('Subscribe', 'Unsubscribe'), params: [m.result] }));
+        if (!m.error && m.result !== undefined) this.release(m.result, p.s.method);
         this.orphans = (this.orphans || 0) + 1;
         return;
       }
       // Only a first subscribe fails its clients. A resubscribe after a reconnect is retried: one transient upstream
       // error must not silently end a coin's stream.
       if (m.error) return p.s.acked ? this.hub.resubscribeFailed(p.s, this, m.error) : this.hub.fail(p.s, m.error);
+      // An identical subscription was ended after this one was sent, which ended this one too. Ask again.
+      if (this.released.get(m.result) > m.id) return this.subscribe(p.s, p.reconnect);
+      this.released.delete(m.result);
       p.s.upstreamId = m.result;
-      this.byUpstreamId.set(m.result, p.s);
+      if (!this.byUpstreamId.has(m.result)) this.byUpstreamId.set(m.result, new Set());
+      this.byUpstreamId.get(m.result).add(p.s);
       // A new subscription waits for its baseline in the sweep queue; one that was live before has a gap to fill.
       if (p.s.acked) p.s.dirty = true;
       this.hub.acked(p.s);
@@ -132,7 +149,7 @@ class Lane {   // one upstream socket
     const sub = m.params?.subscription;
     if (sub !== undefined && sub === this.beatId) {
       const slot = m.params.result?.slot;
-      if (typeof slot !== 'number') return;
+      if (typeof slot !== 'number') return;   // not a slot frame: nothing to pass on either
       this.lastSlot = slot; this.lastSlotAt = Date.now();
       // A subscription acked before this socket's first slot: estimate the slot at its ack from this one.
       for (const s of this.hub.subs.values()) {
@@ -142,10 +159,8 @@ class Lane {   // one upstream socket
         s.ackSlot = slot - Math.ceil(ago / SLOT_MS) - LATE_SLOT_MARGIN;
         s.ackSlotLate = true;
       }
-      return;
     }
-    const s = this.byUpstreamId.get(sub);
-    if (s) this.hub.deliver(s, m.params.result);
+    for (const s of this.byUpstreamId.get(sub) ?? []) this.hub.deliver(s, m.params.result);
   }
   status(now = Date.now()) {
     return { url: hostOf(this.url()), connected: this.open, heartbeat: this.heartbeat, lastMessageAgoMs: this.lastMessageAt ? now - this.lastMessageAt : null, lastSlot: this.lastSlot, stalls: this.stalls, closes: this.closes, badFrames: this.badFrames };

@@ -40,7 +40,7 @@ export async function fakeRpc(handler) {
 // ackDelay: ms before the upstream answers a subscribe. reject(m): an error object to refuse that subscribe with.
 // nullFirst: { sig: n } answers getTransaction null n times first. onFrame(ws, m): extra frames after an ack.
 // autoSlot: right after acking a slotSubscribe, send one slot far ahead of every row, as a live endpoint would.
-export async function fakeChain({ ackDelay = 0, reject = () => null, nullFirst = {}, onFrame = null, autoSlot = true } = {}) {
+export async function fakeChain({ ackDelay = 0, reject = () => null, nullFirst = {}, onFrame = null, autoSlot = true, sameIds = false } = {}) {
   const txs = [], nulls = { ...nullFirst }, wsLog = [];
   const rpc = await fakeRpc(m => {
     if (m.method === 'getSignaturesForAddress') {
@@ -73,8 +73,11 @@ export async function fakeChain({ ackDelay = 0, reject = () => null, nullFirst =
         if (!/Subscribe$/.test(m.method)) return ws.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: null }));
         const err = reject(m, conn);
         if (err) return ws.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: err }));
-        const id = subId++;
-        live.set(id, { ws, method: m.method, params: m.params });
+        // sameIds: like Solana, identical subscriptions on one connection share an id, defaults included.
+        const what = JSON.stringify([m.method, m.params?.[0], { commitment: 'finalized', ...m.params?.[1] }]);
+        const same = sameIds && [...live].find(([, l]) => l.ws === ws && l.what === what);
+        const id = same ? same[0] : subId++;
+        live.set(id, { ws, method: m.method, params: m.params, what });
         ws.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: id }));
         if (autoSlot && m.method === 'slotSubscribe') ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'slotNotification', params: { subscription: id, result: { slot: txs.length + 1_000_000, parent: 0, root: 0 } } }));
         onFrame?.(ws, m, id);

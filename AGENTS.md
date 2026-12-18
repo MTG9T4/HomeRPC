@@ -19,7 +19,7 @@ You need to run commands on the same computer as the user's app. HomeRPC listens
    - From npm: first run `npm view homerpc repository.url` and confirm that it names this repository. Then run `npm install -g homerpc`. The command is `homerpc`.
    - From a clone: run `npm ci` in the repository root. The command is `node homerpc.mjs`, run from that folder.
 3. Run `homerpc check`, then `homerpc on`. A warning that the server is off is normal before `on`. Stop on a FAIL line and report it. `on` starts a background process and returns, so do not add `&` or keep the terminal open. It turns itself off after 12 hours. `homerpc on 48` sets another length, up to 72.
-4. Confirm that it answers. The result is a slot number.
+4. Offer the user `homerpc demo`, a short live check they can read themselves. Then confirm that the running server answers. The result is a slot number.
 
 ```sh
 node -e "fetch('http://127.0.0.1:8899',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getSlot'})}).then(r=>r.json()).then(console.log)"
