@@ -41,6 +41,6 @@
     "test": "node --no-warnings --test --test-timeout=12000 --test-force-exit \"tests/*.test.mjs\""
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   }
 }
