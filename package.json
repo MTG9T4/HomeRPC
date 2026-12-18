@@ -1,9 +1,32 @@
 {
   "name": "homerpc",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
-  "description": "Local Solana RPC gateway with shared subscriptions, transaction caching and gap repair.",
+  "description": "A Solana RPC server for your own computer. Shares and caches reads over free public endpoints, repairs missed live events and needs no API key.",
+  "keywords": [
+    "solana",
+    "rpc",
+    "json-rpc",
+    "websocket",
+    "gateway",
+    "cache",
+    "local",
+    "self-hosted"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MTG9T4/HomeRPC.git"
+  },
+  "homepage": "https://github.com/MTG9T4/HomeRPC#readme",
+  "bugs": "https://github.com/MTG9T4/HomeRPC/issues",
+  "files": [
+    "homerpc.mjs",
+    "src/",
+    "upstreams.example.json",
+    "AGENTS.md",
+    "SECURITY.md"
+  ],
   "bin": {
     "homerpc": "homerpc.mjs"
   },

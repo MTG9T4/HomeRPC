@@ -1,14 +1,13 @@
 // What `node homerpc.mjs on | off | status` does, with every path passed in so tests can use a temp folder.
 import { spawn, execFileSync } from 'node:child_process';
 import { openSync, closeSync, mkdirSync, readFileSync, readlinkSync, rmSync, existsSync } from 'node:fs';
-import { join, resolve, dirname, basename, win32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve, basename, win32 } from 'node:path';
 import net from 'node:net';
 import { rotateLog, writeJsonAtomic, writeUntil, DEFAULT_HOURS } from './supervise.mjs';
 import { loadUpstreams } from './upstreams.mjs';
+import { ROOT } from './paths.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // The image name behind a pid, lowercased, or null. A pid can be reused, so nothing is killed without this check.
 export function imageOf(pid) {
@@ -107,7 +106,7 @@ export function tunnelStatus({ dataDir, port, image = imageOf }) {
 }
 
 // Starts the supervisor detached, with an end `hours` from now. Already on: nothing restarts, the end moves to now plus
-// `hours`. Returns waitReady's answer plus offAt (ms).
+// `hours`; Infinity means no end. Returns waitReady's answer plus offAt (ms).
 export async function turnOn({ root, dataDir, port, hours = DEFAULT_HOURS, env = process.env, commandLine = commandLineOf, timeoutMs = 30_000, print = console.log, offOptions = {}, now = Date.now }) {
   const tunnel = existsSync(join(dataDir, 'cloudflared.yml'));
   try { loadUpstreams(dataDir); } catch (e) { return { ok: false, message: e.message }; }   // a bad file fails here, not in a restart loop
@@ -118,7 +117,7 @@ export async function turnOn({ root, dataDir, port, hours = DEFAULT_HOURS, env =
   else if (pids.supervisor && runs(commandLine(pids.supervisor), join(root, 'src', 'supervise.mjs'))) { writeUntil(dataDir, offAt, hours); print(`supervisor ${pids.supervisor} is running, end moved, waiting for the server`); }
   else if (await foreignListener(port)) return { ok: false, message: `port ${port} is in use by another program` };
   else {
-    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     // Before the supervisor starts, so it reads this end and not its default.
     writeUntil(dataDir, offAt, hours);
     const log = join(dataDir, 'homerpc.log');
@@ -143,8 +142,10 @@ export async function turnOn({ root, dataDir, port, hours = DEFAULT_HOURS, env =
 
 // Supervisor first, so nothing is restarted behind us, then cloudflared, then the server.
 // Each pid is killed only when its command line names this root's script, or for cloudflared this data folder's config.
+// The supervisor writes down the root it runs from: an npm update or another copy can move it, off must still work.
 export async function turnOff({ root = ROOT, dataDir, port, commandLine = commandLineOf, kill = pid => process.kill(pid), print = console.log }) {
   const pids = readPids(dataDir), killed = [];
+  if (typeof pids.root === 'string') root = pids.root;
   const stop = (name, pid, path) => {
     if (!pid) return;
     const cmd = commandLine(pid);

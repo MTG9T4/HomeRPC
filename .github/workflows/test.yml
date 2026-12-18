@@ -25,3 +25,9 @@ jobs:
       - run: node homerpc.mjs init
       - run: node homerpc.mjs status
       - run: npm test
+      - name: Install the package like a user
+        shell: bash
+        run: |
+          npm pack
+          npm install -g ./homerpc-*.tgz
+          homerpc status

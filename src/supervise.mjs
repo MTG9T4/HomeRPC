@@ -3,9 +3,9 @@
 import { spawn } from 'node:child_process';
 import { openSync, closeSync, writeFileSync, readFileSync, existsSync, statSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
+import { ROOT, dataDirOf, hint } from './paths.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const LOG_MAX = 10 * 2 ** 20;
 
 export function findCloudflared(env = process.env) {
@@ -55,7 +55,7 @@ export async function serverHealthy(port, pid, timeoutMs = 1500) {
 
 // The end time. homerpc is off unless it is in use: every run has an end, `on [hours]` sets it (12 h by default) and
 // `on` again moves it. It lives in data/until.json so the CLI can move it while the supervisor runs, and a supervisor
-// restart keeps it.
+// restart keeps it. Only `always` runs without an end, kept as Infinity here and { always: true } in the file.
 export const DEFAULT_HOURS = 12, MIN_HOURS = 0.1, MAX_HOURS = 72, NOTE_MS = 15 * 60_000;
 export function parseHours(arg) {
   if (arg === undefined) return DEFAULT_HOURS;
@@ -64,11 +64,14 @@ export function parseHours(arg) {
   return h;
 }
 export const untilFile = dataDir => join(dataDir, 'until.json');
-export function writeUntil(dataDir, offAt, hours) { writeJsonAtomic(untilFile(dataDir), { offAt: new Date(offAt).toISOString(), hours }); }
-// The end in ms, or null when the file is missing or cannot be read.
+export function writeUntil(dataDir, offAt, hours) { writeJsonAtomic(untilFile(dataDir), offAt === Infinity ? { always: true } : { offAt: new Date(offAt).toISOString(), hours }); }
+const endText = t => (t === Infinity ? 'never, until it is turned off' : new Date(t).toISOString());
+// The end in ms, Infinity for always on, or null when the file is missing or cannot be read.
 export function readUntil(dataDir) {
   try {
-    const t = Date.parse(JSON.parse(readFileSync(untilFile(dataDir), 'utf8')).offAt);
+    const saved = JSON.parse(readFileSync(untilFile(dataDir), 'utf8'));
+    if (saved.always === true) return Infinity;
+    const t = Date.parse(saved.offAt);
     return Number.isFinite(t) ? t : null;
   } catch { return null; }
 }
@@ -76,10 +79,11 @@ export function readUntil(dataDir) {
 export function offTimer(dataDir, now = Date.now()) {
   const t = readUntil(dataDir);
   if (t === null) return {};
+  if (t === Infinity) return { always: true };
   const left = t - now;
   return {
     offAt: new Date(t).toISOString(), hoursLeft: Math.max(0, Math.round(left / 36_000) / 100),
-    ...(left < NOTE_MS ? { note: `turns itself off in ${Math.max(0, Math.round(left / 60_000))} min; run node homerpc.mjs on [hours] to extend` } : {}),
+    ...(left < NOTE_MS ? { note: hint(`turns itself off in ${Math.max(0, Math.round(left / 60_000))} min; run node homerpc.mjs on [hours] to extend`) } : {}),
   };
 }
 
@@ -87,13 +91,13 @@ export function offTimer(dataDir, now = Date.now()) {
 // `port` is healthy; after unhealthyMs without health it is stopped, and it starts again once the server is back.
 // It reads data/until.json every untilCheckMs. At the end it stops cloudflared, then the server, removes the pid
 // files and until.json, logs one line and calls exit(0). With no readable end at start it takes defaultHours from its
-// own start and writes that; a file that goes missing later keeps the last end it read. It never runs without an end.
+// own start and writes that; a file that goes missing later keeps the last end it read. No end only if the file says so.
 export function supervise({ dataDir, port = null, server, cloudflared = null, logs = {}, minBackoffMs = 1_000, maxBackoffMs = 30_000, resetAfterMs = 60_000, healthMs = 500, unhealthyMs = 10_000, untilCheckMs = 30_000, defaultHours = DEFAULT_HOURS, exit = () => {}, log = t => console.log(`${stamp()} ${t}`), env = process.env }) {
   const children = { server: null, cloudflared: null };
   const startedAt = Date.now();
   let stopped = false;
   const writePids = () => {
-    try { writeJsonAtomic(join(dataDir, 'pids.json'), { supervisor: process.pid, server: children.server?.pid ?? null, cloudflared: children.cloudflared?.pid ?? null }); } catch (e) { log(`pids.json not written: ${e.code || e.message}`); }
+    try { writeJsonAtomic(join(dataDir, 'pids.json'), { root: ROOT, supervisor: process.pid, server: children.server?.pid ?? null, cloudflared: children.cloudflared?.pid ?? null }); } catch (e) { log(`pids.json not written: ${e.code || e.message}`); }
   };
   const keep = (name, [command, ...args], logFile) => {
     let backoff = minBackoffMs, restarts = 0, wanted = false, timer = null;
@@ -164,7 +168,7 @@ export function supervise({ dataDir, port = null, server, cloudflared = null, lo
     offAt = startedAt + defaultHours * 3_600_000;
     try { writeUntil(dataDir, offAt, defaultHours); } catch (e) { log(`until.json not written: ${e.code || e.message}`); }
     log(`no readable until.json, turning off ${defaultHours} h from this start, at ${new Date(offAt).toISOString()}`);
-  } else log(`turns itself off at ${new Date(offAt).toISOString()}`);
+  } else log(`turns itself off at ${endText(offAt)}`);
   let ending = false;
   const selfOff = async () => {
     if (ending) return;
@@ -183,7 +187,7 @@ export function supervise({ dataDir, port = null, server, cloudflared = null, lo
   const clock = setInterval(() => {
     if (stopped) return;
     const t = readUntil(dataDir);
-    if (t !== null && t !== offAt) { offAt = t; log(`end moved to ${new Date(offAt).toISOString()}`); }
+    if (t !== null && t !== offAt) { offAt = t; log(`end moved to ${endText(offAt)}`); }
     if (Date.now() >= offAt) selfOff();
   }, untilCheckMs);
   return {
@@ -199,7 +203,7 @@ export function supervise({ dataDir, port = null, server, cloudflared = null, lo
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const dataDir = process.env.HOMERPC_DATA || join(ROOT, 'data');
+  const dataDir = dataDirOf();
   const port = Number(process.env.HOMERPC_PORT || 8899);
   const yml = join(dataDir, 'cloudflared.yml');
   // The server's own lines and this supervisor's restart lines share homerpc.log, which `on` passed as stdout.

@@ -2,19 +2,27 @@
 
 Run one Solana RPC endpoint on your computer for scripts, wallet research and small development projects. It shares duplicate reads, caches transactions in SQLite and checks single-address log streams against history to recover missed events. It uses external RPC services for chain data. It does not run a validator or sign transactions.
 
-## Start from a clone
+## Install
 
-Install **Node.js 24 or newer** with npm on Windows, macOS or Linux. Use a standard build with `node:sqlite`, global WebSocket and fetch, AbortSignal, crypto and zlib. The only runtime package is `ws`. From the repository root run these commands.
+You need **Node.js 24 or newer** on Windows, macOS or Linux. Use a standard build with `node:sqlite`, global WebSocket and fetch, AbortSignal, crypto and zlib. The only runtime package is `ws`.
 
 ```sh
-npm ci
-node homerpc.mjs init
-node homerpc.mjs check
-node homerpc.mjs on
-node homerpc.mjs status
+npm install -g homerpc
+homerpc check
+homerpc on
 ```
 
-`init` is optional. It copies [the commented example](upstreams.example.json) to `data/upstreams.json` without overwriting an existing file. `check` makes short reads from your network. A warning that the server is off is expected before starting. Check for at least one passing HTTP upstream and a working socket. A FAIL sets exit code 1. No provider key is required.
+To try it without installing, use `npx homerpc on`. No provider key is required.
+
+**Let your AI agent do it.** If you use a coding agent that runs commands on your computer, paste this.
+
+> Install HomeRPC from https://github.com/MTG9T4/HomeRPC on this computer. Follow AGENTS.md in that repository. Then point my Solana app at it and show me what you changed.
+
+**From a clone**, run `npm ci` in the repository root and use `node homerpc.mjs` wherever this page says `homerpc`.
+
+An npm install keeps its settings, logs and saved transactions in `.homerpc` in your home folder, so updates leave them alone. A clone keeps them in `data/`. Where this page says `data/`, read the folder for your install.
+
+`check` makes short reads from your network. A warning that the server is off is expected before starting. Check for at least one passing HTTP upstream and a working socket. A FAIL sets exit code 1. `homerpc init` is optional. It copies [the commented example](upstreams.example.json) to `upstreams.json` in that folder without overwriting an existing file.
 
 Point your app at **http://127.0.0.1:8899** and **ws://127.0.0.1:8899**. Try this read from a second terminal.
 
@@ -22,19 +30,32 @@ Point your app at **http://127.0.0.1:8899** and **ws://127.0.0.1:8899**. Try thi
 node -e "fetch('http://127.0.0.1:8899',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getSlot'})}).then(r=>r.json()).then(console.log)"
 ```
 
-Run `node homerpc.mjs off` when done. You can use `npx homerpc on` from the installed checkout with npm's local package executable. If npm offers to download a different package, cancel and use the direct Node command.
+Run `homerpc off` when done.
 
-| Command after `node homerpc.mjs` | Effect |
+| Command after `homerpc` | Effect |
 | --- | --- |
 | `init` | Create the optional JSON configuration. Lines in the `_comments` array are explanatory. |
 | `on [hours]` | Start a detached supervisor for 12 hours by default, range 0.1 to 72. Running it again extends the deadline without restarting. |
 | `off` | Stop matching processes and clear the timer. Check status if process inspection fails. |
-| `status` | Show local counters, end time, and optional tunnel readiness. |
+| `always` | Keep HomeRPC on with no end, and start it at every login. See below. `always off` undoes it. |
+| `status` | Show local counters, end time, login start and optional tunnel readiness. |
 | `check` | Probe DNS, HTTP, relay tip accounts, socket, listener and configured optional routes. One fallback read may be billable. |
 | `track <mint> [hours]` | Warm a shared confirmed log subscription and transaction cache. Default 6 hours, maximum 168, up to five addresses. |
 | `untrack <mint>` | End tracking. Other subscribers keep their stream. |
 
 Set `HOMERPC_PORT` or `HOMERPC_DATA` consistently for all commands to change the port or data directory. Restart with `off` then `on` after editing configuration. The supervisor restarts failed children with backoff and writes logs in the data directory. Linux uses /proc and ps, macOS uses ps, and Windows uses PowerShell CIM and tasklist for process inspection.
+
+### Keep it always on
+
+`homerpc always` removes the time limit and adds one file that starts HomeRPC when you sign in. It needs no administrator rights and prints where the file is.
+
+| System | File |
+| --- | --- |
+| Windows | `HomeRPC.cmd` in your Startup folder. A small window can show for a moment when you sign in. |
+| macOS | `~/Library/LaunchAgents/homerpc.plist` |
+| Linux | `~/.config/systemd/user/homerpc.service`. On a server nobody signs in to, also run `loginctl enable-linger`. |
+
+`homerpc off` stops it until the next login. `homerpc always off` removes the file and gives a running HomeRPC 12 more hours. Run `always` again after moving the folder or Node.js. It needs a global install or a clone, not `npx`. Expect normal background use of your network and of the free endpoints, more when you track a coin.
 
 ## Coverage and limits
 
@@ -145,7 +166,7 @@ This skips tunnel and LAN callers, configured fallback and eligible overflow pat
 
 ### Follow trades without warming every transaction
 
-Run `node homerpc.mjs track <mint> [hours] --trades` or call local `homerpcTrack` with `[mint, {"trades":true}]`. Untrack first to change modes. This persists across restarts, skips the initial body queue and records supported live events. Individual `getTransaction` requests still work. Finalized scans spend spare capacity on gaps, oldest eligible slot first. A separate ordinary subscriber still gets its usual repairs.
+Run `homerpc track <mint> [hours] --trades` or call local `homerpcTrack` with `[mint, {"trades":true}]`. Untrack first to change modes. This persists across restarts, skips the initial body queue and records supported live events. Individual `getTransaction` requests still work. Finalized scans spend spare capacity on gaps, oldest eligible slot first. A separate ordinary subscriber still gets its usual repairs.
 
 Poll locally over HTTP or WebSocket with the same cursor rules as the journal.
 

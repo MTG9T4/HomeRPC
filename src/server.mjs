@@ -1,7 +1,8 @@
 // HTTP + WebSocket on one local port, the same URL for both, like a Helius endpoint.
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
+import { dataDirOf } from './paths.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
@@ -16,7 +17,6 @@ import { Overflow, presets } from './overflow.mjs';
 import { createFallback } from './fallback.mjs';
 import { loadUpstreams, DEFAULT_WS, DEFAULT_TUNNEL_DECLINE } from './upstreams.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PORT = Number(process.env.HOMERPC_PORT || 8899);
 const MAX_BODY = 4 * 2 ** 20;
 const MAX_BATCH = 100;
@@ -71,7 +71,7 @@ export function loadTunnel(dataDir) {
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
 
-export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl = DEFAULT_WS, dataDir = join(ROOT, 'data'), hubOptions = {}, poolOptions = {}, routeOptions = {}, holderOptions = {}, trackerOptions = {}, journalOptions = {}, tunnelWaitMs = 2_000, clientPingMs = 30_000, maxClientBuffer = 8 * 2 ** 20, log = () => {}, rateLogMs = 60_000 } = {}) {
+export async function start({ port = PORT, upstreams = DEFAULT_UPSTREAMS, wsUrl = DEFAULT_WS, dataDir = dataDirOf({ env: {} }), hubOptions = {}, poolOptions = {}, routeOptions = {}, holderOptions = {}, trackerOptions = {}, journalOptions = {}, tunnelWaitMs = 2_000, clientPingMs = 30_000, maxClientBuffer = 8 * 2 ** 20, log = () => {}, rateLogMs = 60_000 } = {}) {
   const config = loadUpstreams(dataDir, { http: upstreams, ws: [].concat(wsUrl) });   // throws on a bad file
   const overflow = new Overflow(presets(config.overflow, config.http, port));
   const cache = new TxCache(join(dataDir, 'tx-cache.sqlite'));
