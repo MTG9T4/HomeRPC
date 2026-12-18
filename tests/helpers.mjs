@@ -52,7 +52,7 @@ export async function fakeChain({ ackDelay = 0, reject = () => null, nullFirst =
     if (m.method === 'getTransaction') {
       const t = txs.find(x => x.signature === m.params[0]);
       if (t && nulls[t.signature] > 0) { nulls[t.signature]--; return { result: null }; }
-      return { result: t ? { slot: t.slot, blockTime: t.blockTime, meta: { err: t.err, logMessages: [`log ${t.signature}`] }, transaction: 'b64' } : null };
+      return { result: t ? { slot: t.slot, blockTime: t.blockTime, meta: { err: t.err, logMessages: [`log ${t.signature}`] }, transaction: { signatures: [t.signature] } } : null };
     }
     if (m.method === 'getSlot') return { result: 1234 };
     return { result: null };
