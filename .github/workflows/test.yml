@@ -25,7 +25,7 @@ jobs:
       - run: node homerpc.mjs init
       - run: node homerpc.mjs status
       - run: npm test
-      - name: Install the package like a user
+      - name: Run it as an installed package
         shell: bash
         run: |
           npm pack

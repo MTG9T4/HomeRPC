@@ -42,7 +42,7 @@ async function always(arg) {
   }
   if (arg !== undefined) throw new Error('usage: node homerpc.mjs always [off]');
   // npx keeps its copy in a cache that npm may clear, and the login start would then point at nothing.
-  if (install() === 'npx') throw new Error('always needs a lasting install: npm install -g homerpc, then homerpc always');
+  if (install() === 'npx') throw new Error('always needs a copy that stays: clone github.com/MTG9T4/HomeRPC and run it from there');
   if (!await on('--always')) return;
   const vars = Object.fromEntries(['HOMERPC_PORT', 'HOMERPC_DATA'].filter(k => process.env[k]).map(k => [k, k === 'HOMERPC_DATA' ? DATA : process.env[k]]));
   console.log(`starts at login: ${addStartup({ script: join(ROOT, 'homerpc.mjs'), vars })}`);

@@ -26,7 +26,7 @@ export function startupText({ platform = process.platform, node = process.execPa
   clean([node, script, ...entries.map(([, v]) => v)]);
   if (platform === 'win32') {
     const q = s => s.replaceAll('%', '%%');
-    return ['@echo off', 'rem Starts HomeRPC when you sign in. Remove it with: homerpc always off', 'chcp 65001 >nul',
+    return ['@echo off', 'rem Starts HomeRPC when you sign in. Remove it with: node homerpc.mjs always off', 'chcp 65001 >nul',
       ...entries.map(([k, v]) => `set "${k}=${q(v)}"`), `"${q(node)}" "${q(script)}" on --always >nul 2>&1`, ''].join('\r\n');
   }
   if (platform === 'darwin') {

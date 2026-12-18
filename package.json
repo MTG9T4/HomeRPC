@@ -1,6 +1,7 @@
 {
   "name": "homerpc",
   "version": "0.2.0",
+  "private": true,
   "type": "module",
   "description": "A Solana RPC server for your own computer. Shares and caches reads over free public endpoints, repairs missed live events and needs no API key.",
   "keywords": [

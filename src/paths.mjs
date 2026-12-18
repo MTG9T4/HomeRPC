@@ -13,6 +13,6 @@ export function dataDirOf({ root = ROOT, env = process.env, home = homedir() } =
   if (env.HOMERPC_DATA) return resolve(env.HOMERPC_DATA);
   return install(root) === 'clone' ? join(root, 'data') : join(home, '.homerpc');
 }
-const COMMAND = { clone: 'node homerpc.mjs', npm: 'homerpc', npx: 'npx homerpc' };
+const COMMAND = { clone: 'node homerpc.mjs', npm: 'homerpc', npx: 'homerpc' };
 // Messages are written for a clone. Show the command that works for this install.
 export const hint = (text, root = ROOT) => text.replaceAll(COMMAND.clone, COMMAND[install(root)]);

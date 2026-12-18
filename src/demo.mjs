@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hint } from './paths.mjs';
 import { start } from './server.mjs';
 import { SAMPLE } from './overflow.mjs';
 
@@ -101,9 +102,9 @@ export async function runDemo({ signature = SAMPLE, direct = DIRECT, options = {
     });
 
     print(`\n${paint(1, `${passed} of ${total} checks passed`)}. HomeRPC made ${sent()} calls to Solana in all.`);
-    print('Do not trust a screenshot. Run it yourself:  npx homerpc demo');
-    print('Use your own transaction:  npx homerpc demo <signature>');
-    print('Read the code:  github.com/MTG9T4/HomeRPC');
+    print('Do not trust a screenshot. Get it, read the code and run it yourself:');
+    print('   github.com/MTG9T4/HomeRPC');
+    print(hint('Use your own transaction:  node homerpc.mjs demo <signature>'));
     return passed === total;
   } finally {
     await server?.stop();
