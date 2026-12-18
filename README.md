@@ -2,6 +2,8 @@
 
 Run one Solana RPC endpoint on your computer for scripts, wallet research and small development projects. It shares duplicate reads, caches transactions in SQLite and checks single-address log streams against history to recover missed events. It uses external RPC services for chain data. It does not run a validator or sign transactions.
 
+![HomeRPC compared with Helius Developer. Subscription per year: $0 against $588. Monthly usage cap: none against 10M credits. Account and API key: not needed against required. Re-reading a transaction: free from your disk against 1 credit each time. Runs on your computer against their cloud. Open source under MIT against closed. Best for bots, scripts and small apps. Paid Helius plans allow more requests per second and have more features. Prices from helius.dev on 18 December 2026. Not affiliated.](docs/homerpc-vs-helius.png)
+
 ## Install
 
 You need **Node.js 24 or newer** on Windows, macOS or Linux. Use a standard build with `node:sqlite`, global WebSocket and fetch, AbortSignal, crypto and zlib. The only runtime package is `ws`.
