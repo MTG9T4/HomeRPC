@@ -42,10 +42,10 @@ test('late slot: acked before the socket\'s first slot, the anchor is wound back
   const sub = [...s.hub.subs.values()][0];
   assert.equal(sub.ackSlot, null, 'no slot yet on a fresh socket');
   await until(() => s.hub.light.beatId !== null);
+  c.add('old', { stream: false });   // slot 1: before the wound-back anchor, and there before any baseline can run
   c.slot(50);
   await until(() => sub.ackSlot !== null);
   assert.ok(sub.ackSlot <= 50 - 2 && sub.ackSlot >= 50 - 4, `wound back by the time since the ack and 2 slots: ${sub.ackSlot}`);
-  c.add('old', { stream: false });   // slot 1: before the wound-back anchor
   await until(() => sub.baselined, 3000);
   await sleep(300);
   assert.equal(sub.sweptTo, 'old', 'the checkpoint, so it is not replayed');

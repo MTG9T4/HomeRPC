@@ -190,6 +190,7 @@ test('joining a shared subscription starts at the fresh heartbeat, not the first
     journalOptions: { tickMs: 0 }, hubOptions: { tickMs: 60_000 } });
   t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); });
   const id = await s.hub.subscribe({ send() {} }, 'logsSubscribe', [{ mentions: [mint] }, { commitment: 'confirmed' }]);
+  assert.ok(await until(() => s.hub.light.beatId !== null), 'the heartbeat is subscribed before the slot is sent');
   c.slot(slot);
   assert.ok(await until(() => s.hub.currentSlot(id) === slot));
   await s.tracker.track(mint);
