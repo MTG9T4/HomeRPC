@@ -13,7 +13,7 @@ async function boot(chainOpts) {
   await a.send(1, 'logsSubscribe', [{ mentions: ['COIN'] }, {}]);
   const sub = [...s.hub.subs.values()].find(x => x.mention === 'COIN');
   await until(() => sub.baselined);
-  return { c, s, a, sub, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, a, sub, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('a missed row that answers null once is delivered by the next pass, and the checkpoint still moves', async () => {

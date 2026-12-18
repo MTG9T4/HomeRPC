@@ -31,7 +31,7 @@ test('an unrelated node process whose pid sits in a stale pids.json survives off
     await sleep(200);
     assert.equal(alive(bystander.pid), true, 'the bystander is still running');
     assert.equal(said.filter(t => /is another program now, left alone/.test(t)).length, 3);
-  } finally { bystander.kill(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { bystander.kill(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
 test('our own supervisor, found by its command line, is stopped', { timeout: 60_000 }, async () => {
@@ -45,5 +45,5 @@ test('our own supervisor, found by its command line, is stopped', { timeout: 60_
     const killed = await turnOff({ root, dataDir: dir, port: await freePort(), print: () => {} });
     assert.deepEqual(killed, ['supervisor']);
     assert.equal(await until(() => !alive(sup.pid), 3000), true);
-  } finally { sup.kill(); rmSync(root, { recursive: true, force: true }); }
+  } finally { sup.kill(); rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });

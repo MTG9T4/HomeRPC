@@ -25,7 +25,7 @@ async function boot(txs, { statuses = {}, clock = null } = {}) {
   const g = new Gateway({ pool: new Pool([up('a', rpc.url)]), cache, settleMs: 3_600_000 });
   const get = (sig, cfg) => g.rpc('getTransaction', cfg === undefined ? [sig] : [sig, cfg]);
   const upstream = m => rpc.bodies.filter(b => b.method === m).length;
-  return { rpc, cache, g, get, upstream, done: () => { g.stop(); cache.close(); rpc.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { rpc, cache, g, get, upstream, done: () => { g.stop(); cache.close(); rpc.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const OLD = Math.floor(Date.now() / 1000) - 3600;
 

@@ -86,7 +86,7 @@ test('a local gateway sends a busy read to the qualified lane before the fallbac
   writeFileSync(join(dir, 'upstreams.json'), JSON.stringify({ overflow, fallback: { url: fallback.url, waitMs: 0 } }));
   const s = await start({ port: 0, dataDir: dir, upstreams: [up('primary', primary.url)], wsUrl: 'ws://127.0.0.1:9' });
   t.after(async () => {
-    await s.stop(); secondary.close(); primary.close(); fallback.close(); rmSync(dir, { recursive: true, force: true });
+    await s.stop(); secondary.close(); primary.close(); fallback.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
   const url = 'http://127.0.0.1:' + s.port;
   const stats = async () => (await (await fetch(url + '/status')).json()).overflow[0];

@@ -54,7 +54,7 @@ async function boot(hubOptions) {
   const sig = s.gateway.signatures.bind(s.gateway), tx = s.gateway.transaction.bind(s.gateway);
   s.gateway.signatures = (addr, opts, call) => { log.push({ at: Date.now(), addr, opts, priority: call?.priority }); return sig(addr, opts, call); };
   s.gateway.transaction = (params, call) => { log.push({ at: Date.now(), tx: params[0], priority: call?.priority }); return tx(params, call); };
-  return { c, s, log, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, log, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('baselines start at 2 per tick, routine passes at 1, oldest first, background and confirmed', async () => {

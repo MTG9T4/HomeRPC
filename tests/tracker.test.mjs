@@ -67,7 +67,7 @@ test('a subscription that fails on resume keeps its place and file entry, and is
   assert.equal(u.resubscribes, 0);
   assert.equal(f.subs.size, opens, 'no further subscribe');
   tr.stop();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const rowsOf = (n, prefix = 'w') => Array.from({ length: n }, (_, i) => ({ signature: `${prefix}${n - i}`, slot: n - i, err: null })); // newest first
@@ -176,7 +176,7 @@ test('a tracked coin\'s transactions are fetched as they land, so a site\'s back
   assert.equal(gtx().length - before, 0, 'zero upstream getTransaction for the backfill');
   const st = (await (await fetch(`http://127.0.0.1:${s.port}/status`)).json()).tracked[0];
   assert.deepEqual([st.address, st.seen, st.stored, st.waiting, st.dropped], [COIN, N, ok.length, 0, 0]);
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('untrack leaves no subscription in the hub; a client on the same coin keeps its own', async () => {
@@ -189,7 +189,7 @@ test('untrack leaves no subscription in the hub; a client on the same coin keeps
   assert.equal(await until(() => logsLive(c) === 0, 3000), true, 'unsubscribed upstream');
   assert.equal((await post('homerpcUntrack', [COIN])).body.result, false);
   assert.deepEqual((await post('homerpcTracked', [])).body.result, []);
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the list survives a stop and start with the time it had left', async () => {
@@ -205,7 +205,7 @@ test('the list survives a stop and start with the time it had left', async () =>
   assert.equal(listed[0].address, COIN);
   assert.ok(listed[0].hoursLeft > 1.9 && listed[0].hoursLeft <= 2);
   assert.equal(await until(() => b.s.hub.subs.size === 1 && [...b.s.hub.subs.values()][0].acked, 3000), true, 'subscribed again');
-  await b.s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await b.s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('tunnel callers cannot track, untrack or list', async () => {
@@ -216,7 +216,7 @@ test('tunnel callers cannot track, untrack or list', async () => {
   }
   assert.equal(s.hub.subs.size, 0);
   assert.equal(existsSync(join(dir, 'tracked.json')), false);
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const cli = (args, env) => new Promise(resolve => {
@@ -245,5 +245,5 @@ test('CLI track and untrack: one line each, exit 1 with one line when off', { ti
   assert.equal(off.stdout, '');
   assert.equal(off.stderr, `homerpc track: homerpc is off on port ${free}\n`);
   await sleep(10);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

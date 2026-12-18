@@ -16,7 +16,7 @@ async function boot({ before = 0 } = {}) {
   await until(() => !sub.dueNow && !sub.repairing, 3000);   // the pass due right after the baseline
   const history = () => c.rpc.bodies.filter(m => m.method === 'getSignaturesForAddress').map(m => m.params[1]);
   const sigs = () => a.got.map(m => m.params.result.value.signature);
-  return { c, s, a, sub, history, sigs, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, a, sub, history, sigs, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('checkpoint in the first page: one call of the hinted size, and the hint follows the rows found', async () => {

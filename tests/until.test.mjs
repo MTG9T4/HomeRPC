@@ -15,7 +15,7 @@ async function boot(n = 30, delayMs = 0) {
   if (delayMs) { const real = g.pool.call.bind(g.pool); g.pool.call = async (...a) => { await sleep(delayMs); return real(...a); }; }
   const sigs = async (...params) => (await g.rpc('getSignaturesForAddress', params)).result.map(r => r.signature);
   const history = () => c.rpc.bodies.filter(b => b.method === 'getSignaturesForAddress').map(b => b.params);
-  return { c, g, sigs, history, done: () => { cache.close(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, g, sigs, history, done: () => { cache.close(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const range = (hi, lo) => Array.from({ length: hi - lo + 1 }, (_, i) => `r${hi - i}`);
 

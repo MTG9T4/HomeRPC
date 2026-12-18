@@ -8,7 +8,7 @@ import { fakeChain, connect, until, up, tmp, sleep, logsLive } from './helpers.m
 async function boot(chainOpts, hubOptions = {}) {
   const c = await fakeChain(chainOpts), dir = tmp();
   const s = await start({ port: 0, upstreams: [up('a', c.rpc.url)], wsUrl: c.url, dataDir: dir, hubOptions: { sweepMs: 100_000, settleMs: 0, ...hubOptions } });
-  return { c, s, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const badAddr = m => (m.params?.[0]?.mentions?.[0] === 'BAD' ? { code: -32602, message: 'bad address' } : null);
 

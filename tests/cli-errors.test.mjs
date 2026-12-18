@@ -29,7 +29,7 @@ test('turnOff says when the server still answers, keeps pids.json, and reports t
   assert.equal(killed.stillRunning, 4242);
   assert.ok(said.includes('still running, pid 4242'));
   assert.equal(existsSync(join(dir, 'pids.json')), true);
-  srv.close(); rmSync(dir, { recursive: true, force: true });
+  srv.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('off exits 1 when the server is still running', { timeout: 60_000 }, async () => {
@@ -41,7 +41,7 @@ test('off exits 1 when the server is still running', { timeout: 60_000 }, async 
     assert.equal(r.status, 1);
     assert.match(r.stdout, new RegExp(`still running, pid ${bystander.pid}`), 'says what is left');
     assert.doesNotMatch(r.stdout, /already off/, 'not reported as off');
-  } finally { srv.close(); bystander.kill(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { srv.close(); bystander.kill(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
 test('a CLI error is one line on stderr, no stack, exit 1', () => {
@@ -54,7 +54,7 @@ test('a CLI error is one line on stderr, no stack, exit 1', () => {
   const c = cli(['check'], { HOMERPC_DATA: dir, HOMERPC_PORT: '1' });
   assert.equal(c.status, 1);
   assert.equal(c.stderr.trim(), 'homerpc check: upstreams.json: unknown field "htpp"');
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the CLI drops ExperimentalWarning lines and keeps other warnings', () => {

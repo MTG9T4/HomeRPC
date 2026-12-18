@@ -62,7 +62,7 @@ test('at its end the supervisor stops cloudflared, then the server, removes its 
     for (const f of ['pids.json', 'until.json']) assert.equal(existsSync(join(dir, f)), false, f);
     await sleep(300);
     assert.equal(t.pids().length, 1, 'nothing was restarted after');
-  } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true }); }
+  } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
 test('the supervisor follows an end the CLI moves while it runs, and keeps it when the file goes missing', { timeout: 30_000 }, async () => {
@@ -82,7 +82,7 @@ test('the supervisor follows an end the CLI moves while it runs, and keeps it wh
     assert.equal(exited, null, lines.join('\n'));
     assert.equal(sup.offAt, later);
     assert.ok(lines.some(l => /^end moved to /.test(l)));
-  } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true }); }
+  } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
 test('a missing or broken until.json gives the supervisor 12 h from its own start, written down and logged', async () => {
@@ -97,7 +97,7 @@ test('a missing or broken until.json gives the supervisor 12 h from its own star
       assert.ok(end >= t0 + 12 * 3_600_000 - 1_000 && end <= Date.now() + 12 * 3_600_000, `end ${end}`);
       assert.equal(sup.offAt, end);
       assert.ok(lines.some(l => /^no readable until\.json, turning off 12 h from this start/.test(l)), lines.join('\n'));
-    } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true }); }
+    } finally { sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
   }
 });
 
@@ -110,7 +110,7 @@ test('status shows offAt and hoursLeft, and a note under 15 minutes', () => {
   const soon = offTimer(dir, now);
   assert.equal(soon.hoursLeft, 0.17);
   assert.match(soon.note, /^turns itself off in 10 min; run node homerpc\.mjs on \[hours\] to extend$/);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('CLI: hours out of range or not a number is one line and exit 1, with nothing started', async () => {
@@ -123,7 +123,7 @@ test('CLI: hours out of range or not a number is one line and exit 1, with nothi
   }
   assert.equal(existsSync(join(dir, 'pids.json')), false);
   assert.equal(existsSync(untilFile(dir)), false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('CLI status shows the end and the note', async () => {
@@ -136,7 +136,7 @@ test('CLI status shows the end and the note', async () => {
   assert.equal(typeof s.offAt, 'string');
   assert.ok(s.hoursLeft > 0 && s.hoursLeft < 0.1);
   assert.match(s.note, /turns itself off in [45] min/);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // The real supervisor process: it reads until.json every 30 s, so this waits up to about half a minute.
@@ -157,7 +157,7 @@ test('the real supervisor turns itself off at the end it reads, and its process 
   } finally {
     for (const p of [pids.supervisor, pids.server]) if (p && alive(p)) try { process.kill(p); } catch { /* gone */ }
     await sleep(200);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -188,6 +188,6 @@ test('on twice moves the end and restarts nothing; off removes until.json', { ti
   } finally {
     for (const p of [pids.supervisor, pids.server]) if (p && alive(p)) try { process.kill(p); } catch { /* gone */ }
     await sleep(200);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

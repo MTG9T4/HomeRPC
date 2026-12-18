@@ -48,5 +48,5 @@ test('a reader never sees a partial pids.json while another process rewrites it'
   assert.ok(reads > 10, `${reads} reads`);
   assert.deepEqual({ partial, missing, other }, { partial: 0, missing: 0, other: 0 }, `${whole} whole reads`);
   assert.deepEqual(readdirSync(dir).filter(f => f.endsWith('.tmp')), [], 'no temp file left behind');
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

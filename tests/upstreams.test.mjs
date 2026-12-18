@@ -42,7 +42,7 @@ test('the file adds to the defaults, or replaces them, and names stay unique', (
   assert.throws(() => loadUpstreams(dir), /two upstreams are named "solana"/);
   writeFileSync(f, `{ "http": [ { "url": "${KEYED}", } ] }`);
   assert.throws(() => loadUpstreams(dir), e => e.message === 'upstreams.json: is not valid JSON');
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a bad file fails the start, and `on` says why before spawning anything', async () => {
@@ -53,7 +53,7 @@ test('a bad file fails the start, and `on` says why before spawning anything', a
   assert.equal(r.ok, false);
   assert.match(r.message, /http\[0\]\.rps \(k\) must be a positive number/);
   assert.equal(existsSync(join(dir, 'pids.json')), false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('`only` makes an upstream the first choice for its methods and no others; `except` removes methods', async () => {
@@ -89,7 +89,7 @@ test('a capped upstream is used only when the others are cooling, stops at its c
   again.usage.day = '2000-01-01';
   assert.equal(again.capped(again.upstreams[1]), false, 'a new UTC day starts at zero');
   again.stop();
-  main.close(); spare.close(); rmSync(dir, { recursive: true, force: true });
+  main.close(); spare.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the hub moves to the next WebSocket URL after 3 failed connects, and status shows the host only', async () => {
@@ -107,7 +107,7 @@ test('the hub moves to the next WebSocket URL after 3 failed connects, and statu
   assert.ok(lines.some(l => /light socket moves to 127\.0\.0\.1:\d+ after 3 failed connects/.test(l)));
   assert.equal(JSON.stringify(s.hub.status()).includes('SECRETKEY123'), false);
   assert.ok(lines.every(l => !l.includes('SECRETKEY123')));
-  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a stall moves the lane to the next URL', async () => {
@@ -119,5 +119,5 @@ test('a stall moves the lane to the next URL', async () => {
   assert.equal(await until(() => c1.live.size === 2), true, 'heartbeat and COIN on the first');
   assert.equal(await until(() => [...c2.live.values()].some(l => l.method === 'logsSubscribe'), 4000), true);
   assert.ok(s.hub.light.stalls >= 1);
-  a.ws.close(); await s.stop(); c1.close(); c2.close(); rmSync(dir, { recursive: true, force: true });
+  a.ws.close(); await s.stop(); c1.close(); c2.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

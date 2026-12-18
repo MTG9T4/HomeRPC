@@ -22,7 +22,7 @@ test('secret-url writes the URL into a pipe only, and refuses a terminal', () =>
   assert.equal(out, '');
   assert.match(err, /node homerpc\.mjs secret-url \| your-secret-manager/);
   assert.equal(err.includes(FAKE), false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('rotate-token writes a new token, keeps the host, and never prints it', () => {
@@ -36,7 +36,7 @@ test('rotate-token writes a new token, keeps the host, and never prints it', () 
   assert.equal(msg.includes(t.token), false);
   assert.match(msg, /Restart homerpc/);
   assert.match(msg, /secret-url \| your-secret-manager/);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   assert.throws(() => rotateToken({ dataDir: tmp() }), /no tunnel set up/);
 });
 
@@ -59,7 +59,7 @@ test('check prints PASS, WARN and FAIL per line and fails the exit code on a FAI
   assert.match(text, /^PASS  tunnel: not set up$/m);
   assert.match(text, /1 FAILED, 3 warnings$/);
   assert.equal(text.includes('SECRET'), false, 'a WebSocket URL shows its host only');
-  c.close(); rmSync(dir, { recursive: true, force: true });
+  c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('check with the server on and a tunnel: status summary, ready connections, no-token refused, token works', async () => {
@@ -86,7 +86,7 @@ test('check with the server on and a tunnel: status summary, ready connections, 
   assert.match(text, /^PASS  tunnel refuses a call without the token: HTTP 403$/m);
   assert.match(text, /^PASS  tunnel getSlot with the token: HTTP 200, slot 4321 in \d+ ms$/m);
   assert.equal(text.includes(FAKE), false);
-  await s.stop(); metrics.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); metrics.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // Auto-off work, T-2: a spare upstream the home DNS cannot resolve is a warning while another one answers.
@@ -104,5 +104,5 @@ test('check: one upstream unresolvable and another passing is WARN and exit 0; n
   assert.match(none.text, /^FAIL  dns spare: ENOENT$/m);
   assert.match(none.text, /^FAIL  getSlot down: /m);
   assert.match(none.text, /2 FAILED, 1 warnings$/);
-  a.close(); rmSync(dir, { recursive: true, force: true });
+  a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

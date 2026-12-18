@@ -73,7 +73,7 @@ async function boot(chain, holderOptions = {}, cfg = null) {
   });
   const rpc = async (method, params, tunnel = false) => post({ jsonrpc: '2.0', id: 1, method, params }, tunnel);
   const status = async () => (await fetch(`http://127.0.0.1:${s.port}/status`)).json();
-  return { s, post, rpc, status, done: async () => { await s.stop(); chain.rpc.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { s, post, rpc, status, done: async () => { await s.stop(); chain.rpc.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('base58, exact decimal strings and the reuse time', () => {

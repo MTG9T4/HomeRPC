@@ -18,7 +18,7 @@ async function setup(t, handle) {
   const token = 'x'.repeat(43);
   writeFileSync(join(dir, 'tunnel.json'), JSON.stringify({ token }));
   const s = await start({ port: 0, dataDir: dir, upstreams: [up('primary', primary.url)], wsUrl: 'ws://127.0.0.1:9', log: l => logs.push(l) });
-  t.after(async () => { await s.stop(); spare.close(); primary.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await s.stop(); spare.close(); primary.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const url = 'http://127.0.0.1:' + s.port;
   const post = (body, tunnel = false) => fetch(url + (tunnel ? '/t/' + token : ''), {
     method: 'POST', headers: tunnel ? { 'cf-ray': 'test' } : {}, body: JSON.stringify(body) });

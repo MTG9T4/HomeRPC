@@ -22,5 +22,5 @@ test('no room, no pass; room comes back, the waiting passes start', async () => 
   open = true;
   assert.equal(await until(() => s.hub.status().unbaselined === 0, 3000), true);
   assert.deepEqual([...new Set(history())].sort(), ['C0', 'C1', 'C2']);
-  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

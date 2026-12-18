@@ -28,5 +28,5 @@ test('the launch night fields exist in /status', async () => {
   }
   for (const k of ['lastMessageAgoMs', 'stalls', 'socketCloses', 'limited']) assert.ok(night.includes(`\`${k}\``), k);
   assert.equal(readme.includes('—'), false, 'no em dashes');
-  await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

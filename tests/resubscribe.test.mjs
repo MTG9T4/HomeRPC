@@ -26,7 +26,7 @@ test('a refused resubscribe is retried with a backoff until acked, and the clien
   assert.equal(await until(() => a.got.some(m => m.params.result.value.signature === 'after'), 3000), true);
   assert.equal(a.got.find(m => m.params.result.value.signature === 'after').params.subscription, ack.result, 'same id as before');
   assert.equal(closed, false);
-  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a first subscribe the upstream refuses still fails its clients', async () => {
@@ -36,5 +36,5 @@ test('a first subscribe the upstream refuses still fails its clients', async () 
   assert.equal((await a.send(1, 'logsSubscribe', [{ mentions: ['BAD'] }, {}])).error.message, 'bad address');
   assert.equal(s.hub.subs.size, 0);
   assert.equal(s.hub.resubscribeFailures, 0);
-  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

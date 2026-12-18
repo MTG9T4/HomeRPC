@@ -37,7 +37,7 @@ test('a server that never comes up never gets a tunnel', async () => {
   const sup = supervise({ dataDir: dir, port: await freePort(), server: [process.execPath, join(dir, 'dying.mjs')], cloudflared: t.cmd, log: () => {}, minBackoffMs: 200, healthMs: 100 });
   await sleep(1500);
   assert.deepEqual(t.starts(), []);
-  sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true });
+  sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('another program answering on the port, even with JSON, is not our server: no tunnel', async () => {
@@ -47,7 +47,7 @@ test('another program answering on the port, even with JSON, is not our server: 
   const sup = supervise({ dataDir: dir, port: other.address().port, server: [process.execPath, join(dir, 'dying.mjs')], cloudflared: t.cmd, log: () => {}, healthMs: 100 });
   await sleep(1000);
   assert.deepEqual(t.starts(), []);
-  sup.stop(); other.close(); await sleep(200); rmSync(dir, { recursive: true, force: true });
+  sup.stop(); other.close(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the tunnel starts once the server is healthy, and stops after unhealthyMs without health', async () => {
@@ -59,7 +59,7 @@ test('the tunnel starts once the server is healthy, and stops after unhealthyMs 
   assert.ok(lines.some(l => /stopping cloudflared/.test(l)), lines.join('\n'));
   await sleep(500);
   assert.equal(t.starts().length, 1, 'not restarted while the server is down');
-  sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true });
+  sup.stop(); await sleep(200); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a quick server restart inside unhealthyMs leaves the tunnel up', async () => {
@@ -70,7 +70,7 @@ test('a quick server restart inside unhealthyMs leaves the tunnel up', async () 
   assert.equal(Number(readFileSync(join(dir, 'runs.txt'), 'utf8')) >= 3, true, 'the server restarted');
   assert.equal(t.starts().length, 1);
   assert.equal(alive(t.starts()[0]), true);
-  sup.stop(); await sleep(300); rmSync(dir, { recursive: true, force: true });
+  sup.stop(); await sleep(300); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('getStatus only counts homerpc\'s own answer as on', async () => {
@@ -94,7 +94,7 @@ test('on refuses a port held by another program, before starting anything', asyn
   assert.equal(r.message, `port ${port} is in use by another program`);
   assert.equal(existsSync(join(dir, 'pids.json')), false);
   assert.deepEqual(said, []);
-  other.close(); rmSync(dir, { recursive: true, force: true });
+  other.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a failed on stops the supervisor it started', async () => {
@@ -108,7 +108,7 @@ test('a failed on stops the supervisor it started', async () => {
   assert.match(r.message, /did not answer \/status within 2 s; stopped what this start began \(supervisor\)/);
   const pid = Number(/pid (\d+)/.exec(said.find(t => /supervisor started/.test(t)))[1]);
   assert.equal(await until(() => !alive(pid), 3000), true, 'the supervisor is gone');
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('check reports a foreign listener on the port as a FAIL', async () => {
@@ -116,5 +116,5 @@ test('check reports a foreign listener on the port as a FAIL', async () => {
   const code = await runCheck({ http: [], ws: [], port: other.address().port, dataDir: dir, print: t => lines.push(t) });
   assert.equal(code, 1);
   assert.ok(lines.includes(`FAIL  server: port ${other.address().port} is in use by another program`), lines.join('\n'));
-  other.close(); rmSync(dir, { recursive: true, force: true });
+  other.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

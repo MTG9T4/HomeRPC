@@ -55,5 +55,5 @@ test('20 subscriptions at 10 per 10 s: no 429, no BusyError, all baselined, a si
   assert.ok(Math.max(...waits) < 1500, `site calls waited ${waits.join(', ')} ms`);
   console.log(`# all 20 baselined by ${Math.round((Date.now() - t0) / 1000)} s; site waits max ${Math.max(...waits)} ms; hub room waits ${h.roomWaits}`);
   a.ws.close();
-  await s.stop(); strict.rpc.close(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); strict.rpc.close(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

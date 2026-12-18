@@ -21,7 +21,7 @@ test('track warms an empty mint and flags a missed feed only with evidence and a
   const c = await fakeChain(), dir = tmp(), mint = 'A'.repeat(32);
   const s = await start({ port: 0, dataDir: dir, upstreams: [up('test', c.rpc.url)], wsUrl: c.url,
     hubOptions: { tickMs: 60000, settleMs: 0 }, journalOptions: { tickMs: 0 } });
-  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   await s.tracker.track(mint);
   const hub = s.hub, sub = [...hub.subs.values()][0];
   await until(() => sub.lane.lastSlotAt);

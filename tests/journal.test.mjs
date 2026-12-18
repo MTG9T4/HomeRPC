@@ -51,7 +51,7 @@ function setup(t, opts = {}) {
     return f.j;
   };
   f.restart();
-  t.after(() => { f.j.stop(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { f.j.stop(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   return f;
 }
 
@@ -188,7 +188,7 @@ test('joining a shared subscription starts at the fresh heartbeat, not the first
   const dir = tmp(), c = await fakeChain();
   const s = await start({ port: 0, dataDir: dir, upstreams: [up('fake', c.rpc.url)], wsUrl: c.url,
     journalOptions: { tickMs: 0 }, hubOptions: { tickMs: 60_000 } });
-  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const id = await s.hub.subscribe({ send() {} }, 'logsSubscribe', [{ mentions: [mint] }, { commitment: 'confirmed' }]);
   assert.ok(await until(() => s.hub.light.beatId !== null), 'the heartbeat is subscribed before the slot is sent');
   c.slot(slot);
@@ -216,7 +216,7 @@ test('local journal sees shared live and repaired frames, tracker still fetches,
   writeFileSync(join(dir, 'tunnel.json'), JSON.stringify({ token: 'offline' + '-test' }));
   const s = await start({ port: 0, dataDir: dir, upstreams: [up('fake', c.rpc.url)], wsUrl: c.url,
     journalOptions: { tickMs: 0 }, hubOptions: { tickMs: 60_000 } });
-  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const url = 'http://127.0.0.1:' + s.port;
   const post = (params, remote = false) => fetch(url + (remote ? '/t/offline-test' : '/'), {
     method: 'POST', headers: remote ? { 'cf-ray': 'offline' } : {},

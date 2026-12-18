@@ -73,7 +73,7 @@ test('the gateway broadcasts sendTransaction and nothing else', async () => {
   assert.equal(a.calls.length + b.calls.length, 2);
   await g.rpc('simulateTransaction', ['tx']);
   assert.equal(a.calls.length + b.calls.length, 3);
-  cache.close(); a.close(); b.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); b.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // Review 2, R6.

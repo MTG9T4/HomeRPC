@@ -20,7 +20,7 @@ async function boot() {
   assert.equal(await until(() => sub.baselined), true, 'baselined before the test adds rows');
   await sleep(50);
   const sigs = () => a.got.map(m => m.params.result.value.signature);
-  return { c, s, a, sub, lines, sigs, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, a, sub, lines, sigs, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('9,000 rows with 300 missing: all recovered over several bounded passes, no truncation', { timeout: 60_000 }, async () => {

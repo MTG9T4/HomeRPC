@@ -123,7 +123,7 @@ test('sendTransaction is never shared between identical calls', async () => {
   assert.equal(a.calls.length, 2);
   await Promise.all([g.rpc('getBalance', ['x']), g.rpc('getBalance', ['x'])]);
   assert.equal(a.calls.filter(m => m === 'getBalance').length, 1);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('settled transactions are cached, fresh and missing ones are not', async () => {
@@ -142,7 +142,7 @@ test('settled transactions are cached, fresh and missing ones are not', async ()
   assert.equal(a.calls.length, 4, 'a fresh tx could still fork out');
   await g.rpc('getTransaction', ['gone', cfg]); await g.rpc('getTransaction', ['gone', cfg]);
   assert.equal(a.calls.length, 6);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // 2,500 signatures, newest first, one per slot; every 5th failed.
@@ -173,7 +173,7 @@ test('getTransactionsForAddress supports filtering: asc, filtered, paged, oldest
   assert.equal(out.length, 240, '300 in the window less the 60 failed');
   assert.ok(out.every((t, i) => !i || t.slot > out[i - 1].slot), 'ascending');
   assert.equal(out[0].slot, 1101, 'sig100 failed, so sig101 opens the window');
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('getTransactionsForAddress desc pages without gaps or repeats', async () => {
@@ -189,7 +189,7 @@ test('getTransactionsForAddress desc pages without gaps or repeats', async () =>
   } while (paginationToken);
   assert.equal(seen.length, 2500);
   assert.equal(new Set(seen).size, 2500);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('getPriorityFeeEstimate returns levels and a single estimate', async () => {
@@ -199,7 +199,7 @@ test('getPriorityFeeEstimate returns levels and a single estimate', async () => 
   assert.equal((await g.rpc('getPriorityFeeEstimate', [{ options: { priorityLevel: 'High' } }])).result.priorityFeeEstimate, 80);
   const { priorityFeeLevels: l } = (await g.rpc('getPriorityFeeEstimate', [{ options: { includeAllPriorityFeeLevels: true } }])).result;
   assert.deepEqual([l.min, l.medium, l.unsafeMax], [10, 60, 100]);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a mint with zero recent fees falls back to the hot pump account, not to a zero estimate', async () => {
@@ -207,7 +207,7 @@ test('a mint with zero recent fees falls back to the hot pump account, not to a 
   const dir = tmp(), cache = new TxCache(join(dir, 'c.sqlite'));
   const g = new Gateway({ pool: new Pool([up('a', a.url)]), cache });
   assert.equal((await g.rpc('getPriorityFeeEstimate', [{ accountKeys: ['MINT'] }])).result.priorityFeeEstimate, 1005);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a full page outlasts an upstream slower than the normal wait', async () => {
@@ -225,7 +225,7 @@ test('a full page outlasts an upstream slower than the normal wait', async () =>
   const { result, error } = await g.rpc('getTransactionsForAddress', ['A', { transactionDetails: 'full', limit: 30 }]);
   assert.equal(error, undefined);
   assert.equal(result.data.length, 30);
-  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('running out of wait reads as a rate limit, so client retry logic fires', async () => {
@@ -239,7 +239,7 @@ test('DAS methods fail clearly instead of pretending', async () => {
   const dir = tmp(), cache = new TxCache(join(dir, 'c.sqlite'));
   const g = new Gateway({ pool: new Pool([]), cache });
   assert.match((await g.rpc('getAsset', [{ id: 'x' }])).error.message, /DAS/);
-  cache.close(); rmSync(dir, { recursive: true, force: true });
+  cache.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('only local pages and extensions may call', () => {
@@ -282,7 +282,7 @@ test('over HTTP, a remote caller gets RPC with the token and nothing without it'
   assert.equal((await call('/')).status, 403);
   assert.equal((await call('/status', 'GET')).status, 403);
   assert.equal((await call(`/t/${token}`, 'GET')).status, 405);
-  await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // A fake chain with a socket we can cut, to prove the repair path end to end.
@@ -343,7 +343,7 @@ test('two clients share one subscription, and a cut socket loses nothing', async
   await until(() => a.got.length === 4);
   assert.equal(a.got[3].params.result.value.signature, 't2');
   a.ws.close(); b.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a sweep fills a transaction the live socket silently skipped, once', async () => {
@@ -362,7 +362,7 @@ test('a sweep fills a transaction the live socket silently skipped, once', async
   assert.deepEqual(a.got.map(m => m.params.result.value.signature).sort(), ['skipped', 't0', 't1', 't3']);
   assert.equal(s.hub.recovered, 1);
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a transaction that reaches history before the socket is still delivered live', async () => {
@@ -384,7 +384,7 @@ test('a transaction that reaches history before the socket is still delivered li
   await until(() => a.got.length === 2);
   assert.equal(a.got[1].params.result.value.signature, 'live');
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a socket cut in the first seconds, before any sweep, is still repaired', async () => {
@@ -398,7 +398,7 @@ test('a socket cut in the first seconds, before any sweep, is still repaired', a
   await until(() => a.got.length === 1);
   assert.equal(a.got[0]?.params.result.value.signature, 'first-buy', 'a coin with no history at subscribe time keeps its first trade');
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a repair that fails midway keeps its checkpoint, so the next sweep finds the row', async () => {
@@ -417,7 +417,7 @@ test('a repair that fails midway keeps its checkpoint, so the next sweep finds t
   await until(() => a.got.length === 1);
   assert.equal(a.got[0]?.params.result.value.signature, 'lost');
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a failed baseline retries by itself instead of waiting for the sweep', async () => {
@@ -432,7 +432,7 @@ test('a failed baseline retries by itself instead of waiting for the sweep', asy
   assert.equal(await until(() => sub.baselined, 4000), true);
   assert.match(s.hub.status().lastRepairError, /baseline: reset/);
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('transactionSubscribe delivers Helius-shaped notifications and skips failed by default', async () => {
@@ -454,5 +454,5 @@ test('transactionSubscribe delivers Helius-shaped notifications and skips failed
   a.ws.close();
   await sleep(30);
   assert.equal(s.hub.subs.size, 0, 'closing the client frees its upstream subscriptions');
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

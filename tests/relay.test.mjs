@@ -159,7 +159,7 @@ test('upstreams.json: "jito": false and replaceDefaults remove the relays; relay
   assert.throws(() => validateConfig({ http: [{ name: 'r', url: 'https://x.example', rps: 1, relay: true, only: ['getSlot'] }] }), /only \(r\) of a relay can only be \["sendTransaction"\]/);
   assert.throws(() => validateConfig({ jito: 'no' }), /jito must be true or false/);
   assert.doesNotThrow(() => validateConfig({ http: [{ name: 'r', url: 'https://x.example', rps: 1, relay: true, only: ['sendTransaction'] }] }));
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('check asks each relay for its tip accounts, one line each, and never sends', async () => {

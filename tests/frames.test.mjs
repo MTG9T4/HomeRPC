@@ -19,7 +19,7 @@ test('a non-JSON upstream frame is counted and ignored, and the stream keeps goi
   assert.equal(await until(() => a.got.length === 1), true);
   assert.equal(s.hub.status().badFrames.light, 2);
   a.ws.close();
-  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const serverUrl = pathToFileURL(join(import.meta.dirname, '..', 'src', 'server.mjs')).href;

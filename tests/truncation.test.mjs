@@ -15,7 +15,7 @@ async function boot() {
   const calls = [];
   const real = s.gateway.signatures.bind(s.gateway);
   s.gateway.signatures = (addr, opts, o) => { calls.push(opts); return real(addr, opts, o); };
-  return { c, s, a, sub, lines, calls, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, a, sub, lines, calls, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const sigsOf = a => a.got.map(m => m.params.result.value.signature);
 

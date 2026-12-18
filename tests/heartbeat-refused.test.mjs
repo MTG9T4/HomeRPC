@@ -8,7 +8,7 @@ import { fakeChain, connect, until, up, tmp, sleep } from './helpers.mjs';
 async function boot(reject) {
   const c = await fakeChain({ reject }), dir = tmp(), lines = [];
   const s = await start({ port: 0, upstreams: [up('a', c.rpc.url)], wsUrl: c.url, dataDir: dir, hubOptions: { sweepMs: 100_000, settleMs: 0, stallMs: 400, tickMs: 100, closeWaitMs: 100 }, log: t => lines.push(t) });
-  return { c, s, lines, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, lines, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('a refused heartbeat turns the watchdog off for that socket, logs once, and shows heartbeat false', async () => {

@@ -23,7 +23,7 @@ test('a log over the limit is renamed to .1 at start, replacing an older one', (
   assert.equal(existsSync(f), false);
   assert.equal(statSync(`${f}.1`).size, 2048);
   assert.equal(rotateLog(join(dir, 'missing.log'), 1), false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the supervisor restarts a server that exits, with a doubling backoff, and writes pids.json', async () => {
@@ -49,7 +49,7 @@ test('the supervisor restarts a server that exits, with a doubling backoff, and 
   assert.equal(pids.supervisor, process.pid);
   assert.equal(pids.cloudflared, null);
   sup.stop();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the backoff resets after a run that lasted resetAfterMs', async () => {
@@ -60,7 +60,7 @@ test('the backoff resets after a run that lasted resetAfterMs', async () => {
   await until(() => lines.filter(l => /restart/.test(l)).length >= 3, 6000);
   assert.ok(lines.filter(l => /restart/.test(l)).every(l => /in 50 ms$/.test(l)), lines.join('\n'));
   sup.stop();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a child that cannot start is retried, not fatal', async () => {
@@ -69,7 +69,7 @@ test('a child that cannot start is retried, not fatal', async () => {
   await until(() => lines.filter(l => /failed to start \(ENOENT\)/.test(l)).length >= 2, 3000);
   assert.ok(lines.filter(l => /failed to start/.test(l)).length >= 2);
   sup.stop();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('waitReady waits for /status and then for a ready tunnel connection, and gives up clearly', async () => {
@@ -106,7 +106,7 @@ test('off stops the supervisor first, then cloudflared, then the server, and onl
   assert.deepEqual(killed, ['supervisor', 'cloudflared', 'server']);
   assert.ok(said.some(t => /cloudflared pid 44 is another program now, left alone/.test(t)));
   assert.equal(existsSync(join(dir, 'pids.json')), false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('the image check sees node.exe for a node process and nothing for a dead pid', () => {
@@ -123,7 +123,7 @@ test('status has a tunnel block and never the token', () => {
   assert.deepEqual(t, { configured: true, running: true, pid: 99, metricsPort: 7001 });
   assert.equal(JSON.stringify(t).includes(token), false);
   assert.equal(tunnelStatus({ dataDir: dir, port: 7000, image: () => 'node.exe' }).running, false);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 // The real supervisor and server, offline: a temp data dir with no tunnel, a free port, and CLOUDFLARED pointing
@@ -164,7 +164,7 @@ test('on starts the supervisor detached and waits for the server; off stops both
   } finally {
     for (const p of [pids.supervisor, pids.server, readPids(dir).server]) if (p && alive(p)) try { process.kill(p); } catch { /* gone */ }
     await sleep(200);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -196,5 +196,5 @@ test('the server logs socket closes, repair failures and a line for a rate-limit
   assert.equal(lines.filter(l => /rate limited/.test(l)).length, n, 'quiet minutes log nothing');
   assert.ok(lines.every(l => !l.includes('127.0.0.1')), 'upstreams are named, never by URL');
   a.ws.close();
-  await s.stop(); c.close(); limited.close(); rmSync(dir, { recursive: true, force: true });
+  await s.stop(); c.close(); limited.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });

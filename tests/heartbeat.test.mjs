@@ -10,7 +10,7 @@ import { fakeChain, connect, until, up, tmp, sleep, logsLive } from './helpers.m
 async function boot(hubOptions = {}, serverOptions = {}) {
   const c = await fakeChain(), dir = tmp();
   const s = await start({ port: 0, upstreams: [up('a', c.rpc.url)], wsUrl: c.url, dataDir: dir, hubOptions: { sweepMs: 100_000, settleMs: 0, ...hubOptions }, ...serverOptions });
-  return { c, s, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, done: async () => { await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 
 test('the lane keeps a hidden slot heartbeat and reports it per lane', async () => {

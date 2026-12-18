@@ -24,7 +24,7 @@ async function boot(cfg) {
     req.end(JSON.stringify(body));
   });
   const status = async () => (await fetch(`http://127.0.0.1:${s.port}/status`)).json();
-  return { a, s, post, status, done: async () => { await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { a, s, post, status, done: async () => { await s.stop(); a.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const call = (method, id = 1) => ({ jsonrpc: '2.0', id, method, params: [] });
 

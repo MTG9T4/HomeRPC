@@ -31,7 +31,7 @@ async function boot(upstreams, { file = null, ...opts } = {}) {
   });
   const rpc = (method, params, tunnel) => post({ jsonrpc: '2.0', id: 1, method, params }, tunnel);
   const status = async () => (await fetch(`http://127.0.0.1:${s.port}/status`)).json();
-  return { s, post, rpc, status, lines, done: async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }); } };
+  return { s, post, rpc, status, lines, done: async () => { await s.stop(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 // One token per method, refilled about once in 1,000 s: the second call of a method finds no slot.
 const tight = url => ({ name: 'a', url, rps: 1000, methodRps: 0.001, burst: 1, history: true });
@@ -176,7 +176,7 @@ test('tunnelWaitMs from upstreams.json: validated, and 0 hands back at once', as
   await b.done(); a.close();
   const dir = tmp();
   assert.equal(loadUpstreams(dir).tunnelWaitMs, undefined, 'without a file the server default of 2 s applies');
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test('a tunnel call that joins a local call shares its wait; a local call that joins a tunnel call keeps its own', { timeout: 30_000 }, async () => {

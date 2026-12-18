@@ -10,7 +10,7 @@ async function boot(chainOpts) {
   const c = await fakeChain(chainOpts), dir = tmp();
   const s = await start({ port: 0, upstreams: [up('a', c.rpc.url)], wsUrl: c.url, dataDir: dir, hubOptions: { sweepMs: 100_000, settleMs: 0, tickMs: 100 } });
   const a = await connect(s.port);
-  return { c, s, a, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { c, s, a, done: async () => { a.ws.close(); await s.stop(); c.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } };
 }
 const sigs = a => a.got.map(m => m.params.result.value.signature);
 
