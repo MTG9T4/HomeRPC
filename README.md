@@ -21,6 +21,18 @@ This takes a few seconds and needs no wallet, key or sign-up. It starts HomeRPC 
 
 Try it with any transaction older than a minute: `node homerpc.mjs demo <signature>`. Each check prints PASS or FAIL. The code is in [src/demo.mjs](src/demo.mjs).
 
+<!-- coin -->
+## Coin
+
+**$HOMERPC** on pump.fun. This is the only address.
+
+```text
+ETqqwCtLQqHCoH6bxKx4uCnDtzWW4PL3kphFi19Hpump
+```
+
+The coin is separate from the software. HomeRPC is free to use and does not need it.
+<!-- /coin -->
+
 ## Install
 
 You need **Node.js 24 or newer** on Windows, macOS or Linux. Use a standard build with `node:sqlite`, global WebSocket and fetch, AbortSignal, crypto and zlib. The only runtime package is `ws`.
